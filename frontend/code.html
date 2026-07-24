@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Metrics Hub - Kinetic Gateway</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-container-lowest": "#0e0e0e",
+                        "primary-fixed": "#d8e2ff",
+                        "on-background": "#e5e2e1",
+                        "secondary": "#c6c6ca",
+                        "on-tertiary-fixed": "#311400",
+                        "on-primary-fixed": "#001a42",
+                        "surface-container-high": "#2a2a2a",
+                        "outline-variant": "#424754",
+                        "secondary-fixed-dim": "#c6c6ca",
+                        "primary-fixed-dim": "#adc6ff",
+                        "surface-container-highest": "#353534",
+                        "inverse-surface": "#e5e2e1",
+                        "on-secondary-fixed": "#1a1c1f",
+                        "on-primary": "#002e6a",
+                        "on-tertiary-container": "#461f00",
+                        "error": "#ffb4ab",
+                        "on-secondary": "#2f3034",
+                        "tertiary-fixed": "#ffdcc6",
+                        "secondary-fixed": "#e2e2e6",
+                        "on-secondary-fixed-variant": "#45474a",
+                        "surface-stroke": "#1f1f1f",
+                        "surface-bright": "#3a3939",
+                        "primary-container": "#4d8eff",
+                        "text-muted": "#a1a1aa",
+                        "error-container": "#93000a",
+                        "inverse-on-surface": "#313030",
+                        "tertiary": "#ffb786",
+                        "on-primary-fixed-variant": "#004395",
+                        "on-secondary-container": "#b8b8bc",
+                        "on-tertiary": "#502400",
+                        "surface-tint": "#adc6ff",
+                        "outline": "#8c909f",
+                        "on-primary-container": "#00285d",
+                        "surface": "#131313",
+                        "on-surface-variant": "#c2c6d6",
+                        "background": "#131313",
+                        "tertiary-container": "#df7412",
+                        "on-error": "#690005",
+                        "inverse-primary": "#005ac2",
+                        "tertiary-fixed-dim": "#ffb786",
+                        "secondary-container": "#48494c",
+                        "surface-variant": "#353534",
+                        "primary": "#adc6ff",
+                        "on-tertiary-fixed-variant": "#723600",
+                        "accent-glow": "rgba(59, 130, 246, 0.15)",
+                        "surface-container-low": "#1c1b1b",
+                        "on-surface": "#e5e2e1",
+                        "surface-container": "#201f1f",
+                        "surface-dim": "#131313",
+                        "background-deep": "#050505",
+                        "on-error-container": "#ffdad6"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "section-gap": "120px",
+                        "container-max": "1280px",
+                        "gutter": "24px",
+                        "margin-mobile": "20px",
+                        "margin-desktop": "64px"
+                    },
+                    "fontFamily": {
+                        "display-lg-mobile": ["Inter"],
+                        "body-lg": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "body-md": ["Inter"],
+                        "display-lg": ["Inter"]
+                    },
+                    "fontSize": {
+                        "display-lg-mobile": ["32px", {"lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "600"}],
+                        "body-lg": ["18px", {"lineHeight": "1.6", "letterSpacing": "0em", "fontWeight": "400"}],
+                        "label-sm": ["13px", {"lineHeight": "1", "letterSpacing": "0.02em", "fontWeight": "500"}],
+                        "headline-md": ["24px", {"lineHeight": "1.4", "letterSpacing": "-0.01em", "fontWeight": "500"}],
+                        "body-md": ["16px", {"lineHeight": "1.6", "letterSpacing": "0em", "fontWeight": "400"}],
+                        "display-lg": ["48px", {"lineHeight": "1.1", "letterSpacing": "-0.04em", "fontWeight": "600"}]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body { background-color: #050505; color: #e5e2e1; }
+        .nav-glow { box-shadow: 0 4px 30px rgba(59, 130, 246, 0.05); }
+        .card-glow:hover { box-shadow: 0 0 20px rgba(59, 130, 246, 0.15); transition: box-shadow 0.5s ease-out; }
+        .pulse-dot { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .5; }
+        }
+        .bar-enter { animation: growUp 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; transform-origin: bottom; transform: scaleY(0); }
+        @keyframes growUp { to { transform: scaleY(1); } }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col font-body-md overflow-x-hidden">
+<!-- TopNavBar -->
+<nav class="fixed top-0 left-0 w-full z-50 flex justify-between items-center px-margin-desktop h-16 bg-surface/80 backdrop-blur-md nav-glow border-b border-surface-stroke">
+<div class="flex items-center gap-4">
+<span class="font-display-lg-mobile text-display-lg-mobile font-bold text-on-surface dark:text-on-surface tracking-tight">Kinetic Gateway</span>
+<div class="flex items-center gap-2 bg-surface-container-low px-3 py-1.5 rounded-full border border-surface-stroke ml-4">
+<div class="w-2 h-2 rounded-full bg-emerald-500 pulse-dot"></div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Connected</span>
+</div>
+</div>
+<div class="hidden md:flex items-center gap-8">
+<a class="font-body-md text-body-md text-on-surface-variant hover:text-primary transition-colors duration-300" href="#">Console</a>
+<a class="font-body-md text-body-md text-primary border-b-2 border-primary pb-1 opacity-80 transition-opacity" href="#">Analytics</a>
+<a class="font-body-md text-body-md text-on-surface-variant hover:text-primary transition-colors duration-300" href="#">Support</a>
+</div>
+<div class="flex items-center">
+<span class="material-symbols-outlined text-on-surface-variant hover:text-primary cursor-pointer transition-colors" data-icon="sensors">sensors</span>
+</div>
+</nav>
+<!-- Main Content -->
+<main class="flex-grow flex flex-col items-center justify-start pt-32 pb-24 px-margin-mobile md:px-margin-desktop">
+<div class="w-full max-w-container-max flex flex-col gap-12">
+<header class="flex flex-col gap-2">
+<h1 class="font-display-lg text-display-lg text-on-surface">Metrics Hub</h1>
+<p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl">Monitor your gateway performance, token efficiency, and active optimizations in real-time.</p>
+</header>
+<!-- Main Hub Card -->
+<div class="w-full bg-[#0f0f0f] border border-surface-stroke rounded-[32px] p-8 md:p-12 card-glow transition-all duration-500">
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-12 lg:gap-16">
+<!-- Stats Column -->
+<div class="col-span-1 flex flex-col justify-between gap-10">
+<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-1">
+<span class="font-label-sm text-label-sm text-text-muted uppercase tracking-wider">Estimated Dollar Savings</span>
+<div class="flex items-baseline gap-2">
+<span class="font-display-lg text-display-lg text-primary-fixed">$2,450</span>
+<span class="font-body-md text-body-md text-on-surface-variant">this month</span>
+</div>
+</div>
+<div class="h-px w-full bg-surface-stroke"></div>
+<div class="flex flex-col gap-1">
+<span class="font-label-sm text-label-sm text-text-muted uppercase tracking-wider">Tokens Saved</span>
+<div class="flex items-baseline gap-3">
+<span class="font-display-lg-mobile text-display-lg-mobile text-on-surface">42%</span>
+<span class="font-body-md text-body-md text-on-surface-variant">(-1.2M tokens)</span>
+</div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-6">
+<div class="flex flex-col gap-2 p-6 bg-surface-container-low rounded-2xl border border-surface-stroke">
+<span class="material-symbols-outlined text-primary-fixed" data-icon="data_usage">data_usage</span>
+<span class="font-display-lg-mobile text-display-lg-mobile text-on-surface mt-2">18.4k</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Total Requests</span>
+</div>
+<div class="flex flex-col gap-2 p-6 bg-surface-container-low rounded-2xl border border-surface-stroke">
+<span class="material-symbols-outlined text-tertiary-fixed" data-icon="speed">speed</span>
+<span class="font-display-lg-mobile text-display-lg-mobile text-on-surface mt-2">94%</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Cache Hit Rate</span>
+</div>
+</div>
+</div>
+<!-- Chart & Settings Column -->
+<div class="col-span-1 lg:col-span-2 flex flex-col gap-12">
+<!-- Chart Area -->
+<div class="flex flex-col gap-6 h-64 md:h-80 relative">
+<div class="flex justify-between items-center mb-2">
+<span class="font-label-sm text-label-sm text-text-muted uppercase tracking-wider">Historical Token Savings</span>
+<div class="flex gap-4">
+<span class="font-label-sm text-label-sm text-on-surface-variant cursor-pointer hover:text-primary transition-colors">7D</span>
+<span class="font-label-sm text-label-sm text-primary border-b border-primary pb-0.5">30D</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant cursor-pointer hover:text-primary transition-colors">All</span>
+</div>
+</div>
+<!-- Minimalist Bar Chart Setup -->
+<div class="flex-grow flex items-end justify-between gap-2 md:gap-4 border-b border-surface-stroke pb-4 relative z-10">
+<!-- Grid Lines Background -->
+<div class="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-20 z-0">
+<div class="border-t border-surface-stroke w-full"></div>
+<div class="border-t border-surface-stroke w-full"></div>
+<div class="border-t border-surface-stroke w-full"></div>
+</div>
+<!-- Bars (Inline styles for height to simulate data) -->
+<div class="w-full bg-surface-container-high rounded-t-sm bar-enter hover:bg-primary-container transition-colors cursor-pointer relative group" style="height: 30%;">
+<div class="absolute -top-10 left-1/2 -translate-x-1/2 bg-surface border border-surface-stroke px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity font-label-sm text-label-sm text-on-surface z-20 pointer-events-none">12%</div>
+</div>
+<div class="w-full bg-surface-container-high rounded-t-sm bar-enter hover:bg-primary-container transition-colors cursor-pointer relative group" style="height: 45%;">
+<div class="absolute -top-10 left-1/2 -translate-x-1/2 bg-surface border border-surface-stroke px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity font-label-sm text-label-sm text-on-surface z-20 pointer-events-none">18%</div>
+</div>
+<div class="w-full bg-surface-container-high rounded-t-sm bar-enter hover:bg-primary-container transition-colors cursor-pointer relative group" style="height: 20%;">
+<div class="absolute -top-10 left-1/2 -translate-x-1/2 bg-surface border border-surface-stroke px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity font-label-sm text-label-sm text-on-surface z-20 pointer-events-none">8%</div>
+</div>
+<div class="w-full bg-surface-container-high rounded-t-sm bar-enter hover:bg-primary-container transition-colors cursor-pointer relative group" style="height: 60%;">
+<div class="absolute -top-10 left-1/2 -translate-x-1/2 bg-surface border border-surface-stroke px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity font-label-sm text-label-sm text-on-surface z-20 pointer-events-none">24%</div>
+</div>
+<div class="w-full bg-primary-fixed-dim rounded-t-sm bar-enter hover:bg-primary transition-colors cursor-pointer relative group" style="height: 85%;">
+<div class="absolute -top-10 left-1/2 -translate-x-1/2 bg-surface border border-surface-stroke px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity font-label-sm text-label-sm text-on-surface z-20 pointer-events-none">38%</div>
+</div>
+<div class="w-full bg-surface-container-high rounded-t-sm bar-enter hover:bg-primary-container transition-colors cursor-pointer relative group" style="height: 55%;">
+<div class="absolute -top-10 left-1/2 -translate-x-1/2 bg-surface border border-surface-stroke px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity font-label-sm text-label-sm text-on-surface z-20 pointer-events-none">22%</div>
+</div>
+<div class="w-full bg-primary-fixed rounded-t-sm bar-enter hover:bg-primary transition-colors cursor-pointer relative group" style="height: 100%;">
+<div class="absolute -top-10 left-1/2 -translate-x-1/2 bg-surface border border-surface-stroke px-3 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity font-label-sm text-label-sm text-on-surface z-20 pointer-events-none">42%</div>
+</div>
+</div>
+</div>
+<!-- Settings Panel -->
+<div class="bg-surface-container-lowest border border-surface-stroke rounded-2xl p-6 md:p-8 flex flex-col gap-8 mt-auto">
+<div class="flex justify-between items-center">
+<div class="flex flex-col gap-1">
+<span class="font-headline-md text-headline-md text-on-surface">Console Settings</span>
+<span class="font-body-md text-body-md text-on-surface-variant">Adjust optimization parameters for your gateway.</span>
+</div>
+<span class="material-symbols-outlined text-outline-variant text-3xl" data-icon="tune">tune</span>
+</div>
+<div class="flex flex-col gap-8">
+<!-- Toggle -->
+<div class="flex justify-between items-center">
+<span class="font-body-lg text-body-lg text-on-surface">Enable Prompt Compression</span>
+<label class="relative inline-flex items-center cursor-pointer">
+<input checked="" class="sr-only peer" type="checkbox" value=""/>
+<div class="w-14 h-7 bg-surface-stroke peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-primary-container"></div>
+</label>
+</div>
+<!-- Slider -->
+<div class="flex flex-col gap-4">
+<div class="flex justify-between items-center">
+<span class="font-body-lg text-body-lg text-on-surface">Compression Precision</span>
+<span class="font-label-sm text-label-sm text-primary-fixed bg-primary-container/20 px-3 py-1 rounded-full">Balanced</span>
+</div>
+<input class="w-full h-1 bg-surface-stroke rounded-lg appearance-none cursor-pointer accent-primary-container" max="100" min="1" type="range" value="50"/>
+<div class="flex justify-between w-full font-label-sm text-label-sm text-text-muted mt-1">
+<span>Light</span>
+<span>Aggressive</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Footer -->
+<footer class="w-full py-8 px-margin-desktop flex justify-between items-center bg-background-deep border-t border-surface-stroke">
+<span class="font-label-sm text-label-sm text-text-muted">© 2024 Kinetic Gateway. All rights reserved.</span>
+<div class="flex gap-6">
+<a class="font-label-sm text-label-sm text-text-muted hover:text-primary transition-colors" href="#">Privacy</a>
+<a class="font-label-sm text-label-sm text-text-muted hover:text-primary transition-colors" href="#">Terms</a>
+<a class="font-label-sm text-label-sm text-text-muted hover:text-primary transition-colors" href="#">API Docs</a>
+</div>
+</footer>
+</body></html>
