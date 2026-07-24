@@ -288,7 +288,8 @@
             },
             body: JSON.stringify({
               model: 'gateway-llmlingua',
-              messages: [{ role: 'user', content: prompt }]
+              messages: [{ role: 'user', content: prompt }],
+              stream: true
             })
           });
           
@@ -302,8 +303,58 @@
             throw new Error(detail);
           }
           
-          const data = await res.json();
-          setResult(data);
+          const telemetry = {
+            original_tokens: parseInt(res.headers.get('x-gateway-original-tokens') || '0', 10),
+            compressed_tokens: parseInt(res.headers.get('x-gateway-compressed-tokens') || '0', 10),
+            compression_ratio: parseFloat(res.headers.get('x-gateway-compression-ratio') || '1.0'),
+            dollars_saved_estimate: parseFloat(res.headers.get('x-gateway-dollars-saved') || '0'),
+            cache_hit: res.headers.get('x-gateway-cache-hit') === 'true',
+            compression_note: res.headers.get('x-gateway-compression-note') || ''
+          };
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          let content = "";
+          let buffer = "";
+          
+          setResult({
+            choices: [{ message: { content: "" } }],
+            gateway_telemetry: telemetry
+          });
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || "";
+            
+            for (const line of lines) {
+              if (line.trim() === "") continue;
+              if (line.startsWith('data: ')) {
+                const dataStr = line.slice(6).trim();
+                if (dataStr === '[DONE]') continue;
+                try {
+                  const data = JSON.parse(dataStr);
+                  if (data.choices && data.choices[0].delta && data.choices[0].delta.content) {
+                    content += data.choices[0].delta.content;
+                    setResult(prev => {
+                      const newResult = { ...prev };
+                      if (newResult.choices && newResult.choices[0]) {
+                          newResult.choices[0].message.content = content;
+                      }
+                      return newResult;
+                    });
+                  } else if (data.error) {
+                    throw new Error(data.error);
+                  }
+                } catch (e) {
+                  console.error('JSON Parse error', e, dataStr);
+                }
+              }
+            }
+          }
         } catch (err) {
           if (err.name === 'AbortError') {
             addToast('Request timed out after 60s. The model may still be loading — please retry.');

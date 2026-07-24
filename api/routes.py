@@ -14,8 +14,9 @@ import logging
 import traceback
 
 from fastapi import APIRouter, Header
-from fastapi.responses import JSONResponse
-from litellm import completion
+from fastapi.responses import JSONResponse, StreamingResponse
+from litellm import completion, acompletion
+import json
 from pydantic import BaseModel, Field
 from typing import Optional
 
@@ -353,61 +354,6 @@ async def chat_completions(
         cache_hit = False
         compression_note = "Compression bypassed (x-compress-prompt: false)."
 
-    # ---- Call LiteLLM if no cache hit -------------------------------------
-    if not cache_hit:
-        target_model = body.model if (body.model and body.model != "gateway-llmlingua") else "gemini/gemini-3.6-flash"
-        
-        # Replace the last message content with our compressed text (or original text if bypassed)
-        messages = [m.model_dump() if hasattr(m, "model_dump") else dict(m) for m in body.messages]
-        messages[-1]["content"] = compressed_prompt
-
-        try:
-            # Call the real LLM (we run it in a threadpool so we don't block asyncio)
-            loop = asyncio.get_running_loop()
-            real_response = await loop.run_in_executor(
-                None, 
-                lambda: completion(model=target_model, messages=messages)
-            )
-            response_dict = real_response.model_dump()
-            response_text = response_dict["choices"][0]["message"]["content"]
-            
-            # Save the real LLM response to cache
-            if compress_enabled:
-                try:
-                    await _cache.save_to_cache(prompt, response_text)
-                except Exception as exc:
-                    logger.warning("Cache save failed (non-fatal): %s", exc)
-                    
-        except Exception as exc:
-            logger.error("LiteLLM call failed: %s", traceback.format_exc())
-            return JSONResponse(
-                status_code=500,
-                content={
-                    "error": "LLMCallError",
-                    "detail": str(exc),
-                    "stage": "litellm_call",
-                },
-            )
-    else:
-        # If cache hit, fake a LiteLLM response structure
-        completion_tokens = len(response_text.split())
-        response_dict = {
-            "id": "chatcmpl-cached",
-            "object": "chat.completion",
-            "created": 0,
-            "model": "cached",
-            "choices": [{
-                "index": 0,
-                "message": {"role": "assistant", "content": response_text},
-                "finish_reason": "stop"
-            }],
-            "usage": {
-                "prompt_tokens": original_tokens,
-                "completion_tokens": completion_tokens,
-                "total_tokens": original_tokens + completion_tokens
-            }
-        }
-
     # Clamp ratio to [0.0, 1.0] — ensures frontend never shows negative savings
     compression_ratio = (
         min(1.0, max(0.0, round(compressed_tokens / original_tokens, 3)))
@@ -432,7 +378,7 @@ async def chat_completions(
     except Exception as exc:
         logger.warning("Usage logging failed (non-fatal): %s", exc)
 
-    # Inject telemetry and return the dictionary
+    # Telemetry dict
     gateway_telemetry = {
         "original_tokens": original_tokens,
         "compressed_tokens": compressed_tokens,
@@ -441,9 +387,113 @@ async def chat_completions(
         "cache_hit": cache_hit,
         "compression_note": compression_note,
     }
-    
-    response_dict["gateway_telemetry"] = gateway_telemetry
-    return response_dict
+
+    if body.stream:
+        headers = {
+            "x-gateway-original-tokens": str(original_tokens),
+            "x-gateway-compressed-tokens": str(compressed_tokens),
+            "x-gateway-compression-ratio": str(compression_ratio),
+            "x-gateway-dollars-saved": str(dollars_saved),
+            "x-gateway-cache-hit": str(cache_hit).lower(),
+            "x-gateway-compression-note": str(compression_note).encode('ascii', 'ignore').decode('ascii'),
+        }
+
+        async def stream_generator():
+            if cache_hit:
+                # Simulate streamed response from cache
+                chunk_size = 5
+                for i in range(0, len(response_text), chunk_size):
+                    chunk = response_text[i:i+chunk_size]
+                    yield f'data: {json.dumps({"id": "chatcmpl-cached", "choices": [{"delta": {"content": chunk}}]})}\n\n'
+                    await asyncio.sleep(0.02)
+                yield "data: [DONE]\n\n"
+            else:
+                target_model = body.model if (body.model and body.model != "gateway-llmlingua") else "gemini/gemini-3.6-flash"
+                messages = [m.model_dump() if hasattr(m, "model_dump") else dict(m) for m in body.messages]
+                messages[-1]["content"] = compressed_prompt
+
+                accumulated_response = []
+                try:
+                    response = await acompletion(model=target_model, messages=messages, stream=True)
+                    async for chunk in response:
+                        chunk_dict = chunk.model_dump() if hasattr(chunk, "model_dump") else dict(chunk)
+                        content = chunk_dict.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                        if content:
+                            accumulated_response.append(content)
+                        yield f'data: {json.dumps(chunk_dict)}\n\n'
+                    
+                    if compress_enabled:
+                        try:
+                            await _cache.save_to_cache(prompt, "".join(accumulated_response))
+                        except Exception as exc:
+                            logger.warning("Cache save failed (non-fatal): %s", exc)
+
+                except Exception as exc:
+                    logger.error("LiteLLM stream failed: %s", traceback.format_exc())
+                    yield f'data: {json.dumps({"error": str(exc)})}\n\n'
+                
+                yield "data: [DONE]\n\n"
+
+        return StreamingResponse(stream_generator(), media_type="text/event-stream", headers=headers)
+
+    else:
+        # ---- Call LiteLLM if no cache hit (Non-Streamed) -------------------------------------
+        if not cache_hit:
+            target_model = body.model if (body.model and body.model != "gateway-llmlingua") else "gemini/gemini-3.6-flash"
+            
+            # Replace the last message content with our compressed text (or original text if bypassed)
+            messages = [m.model_dump() if hasattr(m, "model_dump") else dict(m) for m in body.messages]
+            messages[-1]["content"] = compressed_prompt
+
+            try:
+                # Call the real LLM (we run it in a threadpool so we don't block asyncio)
+                loop = asyncio.get_running_loop()
+                real_response = await loop.run_in_executor(
+                    None, 
+                    lambda: completion(model=target_model, messages=messages)
+                )
+                response_dict = real_response.model_dump()
+                response_text = response_dict["choices"][0]["message"]["content"]
+                
+                # Save the real LLM response to cache
+                if compress_enabled:
+                    try:
+                        await _cache.save_to_cache(prompt, response_text)
+                    except Exception as exc:
+                        logger.warning("Cache save failed (non-fatal): %s", exc)
+                        
+            except Exception as exc:
+                logger.error("LiteLLM call failed: %s", traceback.format_exc())
+                return JSONResponse(
+                    status_code=500,
+                    content={
+                        "error": "LLMCallError",
+                        "detail": str(exc),
+                        "stage": "litellm_call",
+                    },
+                )
+        else:
+            # If cache hit, fake a LiteLLM response structure
+            completion_tokens = len(response_text.split())
+            response_dict = {
+                "id": "chatcmpl-cached",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "cached",
+                "choices": [{
+                    "index": 0,
+                    "message": {"role": "assistant", "content": response_text},
+                    "finish_reason": "stop"
+                }],
+                "usage": {
+                    "prompt_tokens": original_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": original_tokens + completion_tokens
+                }
+            }
+
+        response_dict["gateway_telemetry"] = gateway_telemetry
+        return response_dict
 
 
 # ===================================================================
