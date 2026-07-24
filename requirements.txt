@@ -3,6 +3,7 @@ uvicorn
 litellm
 llmlingua
 qdrant-client
+fastembed
 python-dotenv
 pydantic
 httpx
