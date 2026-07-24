@@ -5,6 +5,8 @@ Token Compression & Semantic Caching Gateway — Application Entry Point.
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 import os
 from dotenv import load_dotenv
 
@@ -41,6 +43,13 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 app.include_router(api_router, prefix="/api/v1")
 app.include_router(api_router, prefix="/v1")
+
+# Mount frontend-app for static files
+app.mount("/static", StaticFiles(directory="frontend-app"), name="static")
+
+@app.get("/", response_class=FileResponse, tags=["frontend"])
+async def serve_frontend():
+    return "frontend-app/index.html"
 
 
 @app.get("/health", tags=["meta"])
