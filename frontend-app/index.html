@@ -164,7 +164,7 @@
   <script type="text/babel">
     const { useState, useEffect, useRef, useMemo } = React;
 
-    const API_BASE = 'http://localhost:8000';
+    const API_BASE = '';
 
     // UI Components
     const Card = ({ children, className = '', glow = false }) => (
@@ -642,13 +642,20 @@
           if (!res.ok) throw new Error('Failed to fetch analytics');
           const data = await res.json();
           setAnalyticsData(data);
-          setStatus('connected');
+          setStatus(prev => {
+            if (prev === 'disconnected') {
+              addToast('Reconnected to Gateway Backend', 'success');
+            }
+            return 'connected';
+          });
         } catch (err) {
           console.error(err);
-          if (status !== 'disconnected') {
-            setStatus('disconnected');
-            addToast('Lost connection to Gateway Backend', 'error');
-          }
+          setStatus(prev => {
+            if (prev !== 'disconnected') {
+              addToast('Lost connection to Gateway Backend', 'error');
+            }
+            return 'disconnected';
+          });
         }
       };
 
