@@ -164,7 +164,8 @@
   <script type="text/babel">
     const { useState, useEffect, useRef, useMemo } = React;
 
-    const API_BASE = '';
+    const NGROK_URL = ""; // Paste your ngrok URL here
+    const API_BASE = NGROK_URL || '';
 
     // UI Components
     const Card = ({ children, className = '', glow = false }) => (
@@ -284,7 +285,8 @@
             headers: {
               'Content-Type': 'application/json',
               'x-compress-prompt': enableCompression ? 'true' : 'false',
-              'x-compress-ratio': ratio
+              'x-compress-ratio': ratio,
+              'ngrok-skip-browser-warning': 'true'
             },
             body: JSON.stringify({
               model: 'gateway-llmlingua',
@@ -638,7 +640,11 @@
 
       const fetchAnalytics = async () => {
         try {
-          const res = await fetch(`${API_BASE}/v1/analytics/summary`);
+          const res = await fetch(`${API_BASE}/v1/analytics/summary`, {
+            headers: {
+              'ngrok-skip-browser-warning': 'true'
+            }
+          });
           if (!res.ok) throw new Error('Failed to fetch analytics');
           const data = await res.json();
           setAnalyticsData(data);
