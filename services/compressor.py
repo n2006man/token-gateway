@@ -15,13 +15,18 @@ import asyncio
 import logging
 import traceback
 from typing import Any
+import gc
+import torch
 
 logger = logging.getLogger(__name__)
+
+# Force PyTorch to use a single thread to prevent memory fragmentation
+torch.set_num_threads(1)
 
 # ---------------------------------------------------------------------------
 # Model configuration
 # ---------------------------------------------------------------------------
-_MODEL_NAME = "microsoft/llmlingua-2-bert-base-multilingual-cased-meetingbank"
+_MODEL_NAME = "distilgpt2"
 
 # ---------------------------------------------------------------------------
 # Lazy singleton — model is loaded on first call, not at import time.
@@ -50,7 +55,6 @@ def _get_compressor():
         logger.info("Loading LLMLingua model: %s …", _MODEL_NAME)
         _compressor_instance = PromptCompressor(
             model_name=_MODEL_NAME,
-            use_llmlingua2=True,
             device_map="cpu",
         )
         logger.info("LLMLingua model loaded successfully: %s", _MODEL_NAME)
@@ -62,7 +66,6 @@ def _get_compressor():
 
             _compressor_instance = PromptCompressor(
                 model_name=_MODEL_NAME,
-                use_llmlingua2=True,
             )
             logger.info("LLMLingua model loaded (fallback API): %s", _MODEL_NAME)
             return _compressor_instance
@@ -123,12 +126,16 @@ class Compressor:
         def _do_compress():
             compressor = _get_compressor()
             if compressor is not None:
-                result = compressor.compress_prompt(
-                    text,
-                    rate=target_ratio,
-                    force_tokens=["\n", ".", "?", "!"],
-                )
-                return result["compressed_prompt"], False
+                try:
+                    result = compressor.compress_prompt(
+                        text,
+                        rate=target_ratio,
+                        force_tokens=["\n", ".", "?", "!"],
+                    )
+                    return result["compressed_prompt"], False
+                finally:
+                    # Aggressively collect garbage to free tensors
+                    gc.collect()
             else:
                 # Fallback mode
                 return _fallback_compress(text, target_ratio), True

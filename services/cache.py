@@ -46,7 +46,7 @@ class SemanticCache:
                 url=os.getenv("QDRANT_URL", ":memory:"),
                 api_key=os.getenv("QDRANT_API_KEY", None),
             )
-            self._client.set_model(_EMBEDDING_MODEL)
+            self._client.set_model(_EMBEDDING_MODEL, threads=1)
 
             if not await self._client.collection_exists(collection_name=_COLLECTION_NAME):
                 await self._client.create_collection(
