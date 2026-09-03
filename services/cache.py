@@ -9,9 +9,6 @@ import uuid
 import os
 from typing import Optional
 
-from qdrant_client import AsyncQdrantClient
-from qdrant_client.http import models
-
 logger = logging.getLogger(__name__)
 
 # Distance threshold — embeddings closer than this are treated as a cache hit.
@@ -41,6 +38,7 @@ class SemanticCache:
             raise RuntimeError(self._init_error)
 
         try:
+            from qdrant_client import AsyncQdrantClient
             logger.info("Initialising Async Qdrant client…")
             self._client = AsyncQdrantClient(
                 url=os.getenv("QDRANT_URL", ":memory:"),

@@ -15,8 +15,6 @@ import asyncio
 import logging
 import traceback
 from typing import Any
-import gc
-import torch
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +47,8 @@ def _get_compressor():
     _load_attempted = True
 
     try:
+        import gc
+        import torch
         from llmlingua import PromptCompressor
 
         logger.info("Loading LLMLingua model: %s …", _MODEL_NAME)
@@ -154,6 +154,7 @@ class Compressor:
                     return result["compressed_prompt"], False
                 finally:
                     # Aggressively collect garbage to free tensors
+                    import gc
                     gc.collect()
             else:
                 # Fallback mode

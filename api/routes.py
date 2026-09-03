@@ -15,7 +15,6 @@ import traceback
 
 from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse, StreamingResponse
-from litellm import completion, acompletion
 import json
 from pydantic import BaseModel, Field
 from typing import Optional
@@ -35,6 +34,19 @@ from api.schemas import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["generation"])
+
+# ---------------------------------------------------------------------------
+# Lazy LiteLLM loader — defers the ~107 MB import to first use so that
+# Render boot stays well under the 512 MB OOM threshold.
+# ---------------------------------------------------------------------------
+_litellm_module = None
+
+def _get_litellm():
+    global _litellm_module
+    if _litellm_module is None:
+        import litellm
+        _litellm_module = litellm
+    return _litellm_module
 
 # ---------------------------------------------------------------------------
 # Singleton service instances (lazy — heavy init happens on first request)
@@ -414,7 +426,7 @@ async def chat_completions(
 
                 accumulated_response = []
                 try:
-                    response = await acompletion(model=target_model, messages=messages, stream=True)
+                    response = await _get_litellm().acompletion(model=target_model, messages=messages, stream=True)
                     async for chunk in response:
                         chunk_dict = chunk.model_dump() if hasattr(chunk, "model_dump") else dict(chunk)
                         content = chunk_dict.get("choices", [{}])[0].get("delta", {}).get("content", "")
@@ -450,7 +462,7 @@ async def chat_completions(
                 loop = asyncio.get_running_loop()
                 real_response = await loop.run_in_executor(
                     None, 
-                    lambda: completion(model=target_model, messages=messages)
+                    lambda: _get_litellm().completion(model=target_model, messages=messages)
                 )
                 response_dict = real_response.model_dump()
                 response_text = response_dict["choices"][0]["message"]["content"]
