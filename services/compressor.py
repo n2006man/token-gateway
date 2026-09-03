@@ -20,13 +20,12 @@ import torch
 
 logger = logging.getLogger(__name__)
 
-# Force PyTorch to use a single thread to prevent memory fragmentation
-torch.set_num_threads(1)
+# Running locally with ample RAM; standard multi-threading allowed.
 
 # ---------------------------------------------------------------------------
 # Model configuration
 # ---------------------------------------------------------------------------
-_MODEL_NAME = "distilgpt2"
+_MODEL_NAME = "microsoft/llmlingua-2-xlm-roberta-large-meetingbank"
 
 # ---------------------------------------------------------------------------
 # Lazy singleton — model is loaded on first call, not at import time.
@@ -55,17 +54,18 @@ def _get_compressor():
         logger.info("Loading LLMLingua model: %s …", _MODEL_NAME)
         _compressor_instance = PromptCompressor(
             model_name=_MODEL_NAME,
-            device_map="cpu",
+            use_llmlingua2=True,
         )
         logger.info("LLMLingua model loaded successfully: %s", _MODEL_NAME)
         return _compressor_instance
     except TypeError:
-        # Older API — retry without device_map
+        # Older API — retry without specific parameters
         try:
             from llmlingua import PromptCompressor
 
             _compressor_instance = PromptCompressor(
                 model_name=_MODEL_NAME,
+                use_llmlingua2=True,
             )
             logger.info("LLMLingua model loaded (fallback API): %s", _MODEL_NAME)
             return _compressor_instance
@@ -113,7 +113,7 @@ class Compressor:
 
     COST_PER_1K_INPUT_TOKENS = 0.003  # placeholder $/1K tokens
 
-    async def compress(self, text: str, target_ratio: float = 0.4) -> dict:
+    async def compress(self, text: str, target_ratio: float = 0.7) -> dict:
         """
         Compress *text* aiming for *target_ratio* (0-1, lower = more aggressive).
 
@@ -121,17 +121,36 @@ class Compressor:
         """
         original_tokens = _count_tokens(text)
 
+        # Minimum Token Threshold check: skip compression if < 500 tokens
+        if original_tokens < 500:
+            logger.info("Prompt length (%d) < 500 tokens; skipping compression.", original_tokens)
+            return {
+                "compressed_prompt": text,
+                "original_tokens": original_tokens,
+                "compressed_tokens": original_tokens,
+                "tokens_saved": 0,
+                "dollars_saved_estimate": 0.0,
+                "compression_note": "Bypassed compression (prompt < 500 token minimum threshold).",
+            }
+
         loop = asyncio.get_running_loop()
 
         def _do_compress():
             compressor = _get_compressor()
             if compressor is not None:
                 try:
-                    result = compressor.compress_prompt(
-                        text,
-                        rate=target_ratio,
-                        force_tokens=["\n", ".", "?", "!"],
-                    )
+                    if hasattr(compressor, "compress_prompt_llmlingua2"):
+                        result = compressor.compress_prompt_llmlingua2(
+                            text,
+                            rate=target_ratio,
+                            force_tokens=['\n', '.', '!', '?', ','],
+                        )
+                    else:
+                        result = compressor.compress_prompt(
+                            text,
+                            rate=target_ratio,
+                            force_tokens=['\n', '.', '!', '?', ','],
+                        )
                     return result["compressed_prompt"], False
                 finally:
                     # Aggressively collect garbage to free tensors

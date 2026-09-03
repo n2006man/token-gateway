@@ -47,7 +47,7 @@ _compressor = Compressor()
 _COMPRESS_TIMEOUT = 60
 
 # Default compression ratio when the caller doesn't specify one.
-_DEFAULT_COMPRESSION = 0.3
+_DEFAULT_COMPRESSION = 0.7
 
 
 # ---------------------------------------------------------------------------
@@ -57,7 +57,7 @@ _DEFAULT_COMPRESSION = 0.3
 class GenerateRequest(BaseModel):
     prompt: str = Field(..., min_length=1, description="The raw user prompt.")
     target_compression: float = Field(
-        default=0.4,
+        default=0.7,
         ge=0.05,
         le=1.0,
         description="Target compression ratio (0.05–1.0). Lower = more aggressive.",
@@ -282,7 +282,7 @@ async def chat_completions(
         default=None,
         description=(
             "Override the compression ratio (0.05–1.0). "
-            "Falls back to 0.3 if omitted."
+            "Falls back to 0.7 if omitted."
         ),
     ),
 ):
