@@ -5,6 +5,9 @@ and remote async forwarding via httpx to the Local Edge Compute Node (LLMLingua-
 """
 
 import asyncio
+
+_local_cache = None
+_local_compressor = None
 import json
 import logging
 import os
@@ -103,9 +106,12 @@ async def _save_to_edge_cache(prompt: str, response_text: str) -> None:
     if not compute_url:
         # IN-PROCESS execution for local monolithic deployments
         try:
-            from services.cache import SemanticCache
-            cache = SemanticCache()
-            await cache.save_to_cache(prompt, response_text)
+            global _local_cache
+            if _local_cache is None:
+                from services.cache import SemanticCache
+                _local_cache = SemanticCache()
+            await _local_cache.save_to_cache(prompt, response_text)
+
             logger.info("Successfully saved response to in-process Semantic Cache.")
         except Exception as exc:
             logger.warning("Failed to save response to in-process Semantic Cache (non-fatal): %s", exc)
@@ -181,10 +187,13 @@ async def _run_pipeline(
 
         # 1. Edge Semantic Cache Check
         if use_cache:
-            try:
+        try:
+            global _local_cache
+            if _local_cache is None:
                 from services.cache import SemanticCache
-                cache = SemanticCache()
-                hit_data = await cache.check_cache(prompt, strictness=cache_strictness)
+                _local_cache = SemanticCache()
+            hit_data = await _local_cache.check_cache(prompt, strictness=cache_strictness)
+
                 if hit_data:
                     logger.info("In-process semantic cache HIT for prompt.")
                     dollars_saved = calculate_savings(model_name, original_tokens, 0)
@@ -205,9 +214,12 @@ async def _run_pipeline(
 
         # 2. Edge Prompt Compression
         try:
-            from services.compressor import Compressor
-            compressor = Compressor()
-            comp_data = await compressor.compress(
+            global _local_compressor
+            if _local_compressor is None:
+                from services.compressor import Compressor
+                _local_compressor = Compressor()
+            comp_data = await _local_compressor.compress(
+
                 prompt, 
                 target_ratio=target_compression, 
                 min_compression_threshold=min_compression_threshold
