@@ -97,8 +97,21 @@ def estimate_token_count(text: str) -> int:
 async def _save_to_edge_cache(prompt: str, response_text: str) -> None:
     """Asynchronously forwards a completed LLM reply to the Local Compute Node for Qdrant embedding storage."""
     compute_url = os.getenv("COMPUTE_NODE_URL", "").strip().rstrip("/")
-    if not compute_url or not response_text:
+    if not response_text:
         return
+
+    if not compute_url:
+        # IN-PROCESS execution for local monolithic deployments
+        try:
+            from services.cache import SemanticCache
+            cache = SemanticCache()
+            await cache.save_to_cache(prompt, response_text)
+            logger.info("Successfully saved response to in-process Semantic Cache.")
+        except Exception as exc:
+            logger.warning("Failed to save response to in-process Semantic Cache (non-fatal): %s", exc)
+        return
+
+    # HTTP Proxy execution for split Render deployments
     try:
         async with httpx.AsyncClient(timeout=5.0, headers={"ngrok-skip-browser-warning": "true"}) as client:
             await client.post(
@@ -154,28 +167,75 @@ async def _run_pipeline(
     min_compression_threshold: int = 500,
     model_name: str = "unknown",
 ) -> dict | JSONResponse:
-    """
-    Execute the semantic caching and prompt compression pipeline by communicating over HTTP
-    with the Local Edge Compute Node (COMPUTE_NODE_URL) using httpx.AsyncClient with a strict connect timeout.
-    Implements fail-open design: gracefully falls back to uncompressed direct routing with Cache Status MISS
-    and 0 tokens saved if the edge server is unreachable, timed out, or unconfigured.
-    """
     original_tokens = estimate_token_count(prompt)
     compute_url = os.getenv("COMPUTE_NODE_URL", "").strip().rstrip("/")
 
+    # ===== IN-PROCESS LOCAL COMPUTATION =====
     if not compute_url:
-        logger.warning("COMPUTE_NODE_URL is not configured. Running in fail-open mode (bypassing edge compression/cache).")
-        return {
-            "original_prompt": prompt,
-            "compressed_prompt": prompt,
-            "response_text": None,
-            "original_tokens": original_tokens,
-            "compressed_tokens": original_tokens,
-            "dollars_saved_estimate": 0.0,
-            "cache_hit": False,
-            "compression_note": "Fail-Open: COMPUTE_NODE_URL not configured; uncompressed prompt forwarded directly to LLM.",
-        }
+        logger.info("COMPUTE_NODE_URL not configured. Running pipeline IN-PROCESS.")
+        response_text = None
+        cache_hit = False
+        compressed_prompt = prompt
+        compressed_tokens = original_tokens
+        note = "Processed in-process locally."
 
+        # 1. Edge Semantic Cache Check
+        if use_cache:
+            try:
+                from services.cache import SemanticCache
+                cache = SemanticCache()
+                hit_data = await cache.check_cache(prompt, strictness=cache_strictness)
+                if hit_data:
+                    logger.info("In-process semantic cache HIT for prompt.")
+                    dollars_saved = calculate_savings(model_name, original_tokens, 0)
+                    return {
+                        "original_prompt": prompt,
+                        "compressed_prompt": prompt,
+                        "response_text": hit_data["response"],
+                        "original_tokens": original_tokens,
+                        "compressed_tokens": 0,
+                        "dollars_saved_estimate": dollars_saved,
+                        "cache_hit": True,
+                        "compression_note": "Served from in-process Qdrant Cache — zero tokens sent to upstream LLM.",
+                    }
+                else:
+                    logger.info("In-process semantic cache MISS.")
+            except Exception as exc:
+                logger.warning("In-process cache check failed: %s", exc)
+
+        # 2. Edge Prompt Compression
+        try:
+            from services.compressor import Compressor
+            compressor = Compressor()
+            comp_data = await compressor.compress(
+                prompt, 
+                target_ratio=target_compression, 
+                min_compression_threshold=min_compression_threshold
+            )
+            return {
+                "original_prompt": prompt,
+                "compressed_prompt": comp_data.get("compressed_prompt", prompt),
+                "response_text": None,
+                "original_tokens": original_tokens,
+                "compressed_tokens": comp_data.get("compressed_tokens", original_tokens),
+                "dollars_saved_estimate": comp_data.get("dollars_saved_estimate", 0.0),
+                "cache_hit": False,
+                "compression_note": comp_data.get("compression_note", "In-process compressed via LLMLingua-2"),
+            }
+        except Exception as exc:
+            logger.warning("In-process compression failed (non-fatal fail-open): %s", exc)
+            return {
+                "original_prompt": prompt,
+                "compressed_prompt": prompt,
+                "response_text": None,
+                "original_tokens": original_tokens,
+                "compressed_tokens": original_tokens,
+                "dollars_saved_estimate": 0.0,
+                "cache_hit": False,
+                "compression_note": f"Fail-Open: In-process compression error: {exc}",
+            }
+
+    # ===== HTTP PROXY COMPUTATION (RENDER DEPLOYMENT) =====
     # Strict connect timeout (5.0s) guarantees the Render server never stalls if Ngrok / laptop goes offline
     client_timeout = httpx.Timeout(30.0, connect=5.0)
     async with httpx.AsyncClient(timeout=client_timeout, headers={"ngrok-skip-browser-warning": "true"}) as client:
@@ -226,18 +286,17 @@ async def _run_pipeline(
                     "original_prompt": prompt,
                     "compressed_prompt": comp_data.get("compressed_prompt", prompt),
                     "response_text": None,
-                    "original_tokens": comp_data.get("original_tokens", original_tokens),
+                    "original_tokens": original_tokens,
                     "compressed_tokens": comp_data.get("compressed_tokens", original_tokens),
                     "dollars_saved_estimate": comp_data.get("dollars_saved_estimate", 0.0),
                     "cache_hit": False,
-                    "compression_note": comp_data.get("compression_note", "Compressed via Edge Node LLMLingua-2."),
+                    "compression_note": comp_data.get("compression_note", "Compressed via LLMLingua-2"),
                 }
             else:
-                logger.warning("Edge compression returned HTTP %d. Bypassing compression.", comp_res.status_code)
+                logger.warning("Edge compression returned HTTP %d: %s", comp_res.status_code, comp_res.text)
         except (httpx.ConnectError, httpx.TimeoutException, Exception) as exc:
-            logger.warning("Edge Compute Node unreachable or timed out during compression (non-fatal fail-open): %s", exc)
+            logger.warning("Edge Compute Node unreachable or timed out (non-fatal fail-open): %s", exc)
 
-    # Fail-open fallback: use uncompressed prompt if edge node is offline, threw ConnectError, or timed out
     return {
         "original_prompt": prompt,
         "compressed_prompt": prompt,
@@ -246,7 +305,7 @@ async def _run_pipeline(
         "compressed_tokens": original_tokens,
         "dollars_saved_estimate": 0.0,
         "cache_hit": False,
-        "compression_note": "Fail-Open: Edge Compute Node unreachable; direct uncompressed prompt forwarded to LLM with 0 tokens saved (Cache MISS).",
+        "compression_note": "Fail-Open: Bypassed edge compute node; uncompressed prompt forwarded directly to LLM.",
     }
 
 
