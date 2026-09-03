@@ -187,12 +187,12 @@ async def _run_pipeline(
 
         # 1. Edge Semantic Cache Check
         if use_cache:
-        try:
-            global _local_cache
-            if _local_cache is None:
-                from services.cache import SemanticCache
-                _local_cache = SemanticCache()
-            hit_data = await _local_cache.check_cache(prompt, strictness=cache_strictness)
+            try:
+                global _local_cache
+                if _local_cache is None:
+                    from services.cache import SemanticCache
+                    _local_cache = SemanticCache()
+                hit_data = await _local_cache.check_cache(prompt, strictness=cache_strictness)
 
                 if hit_data:
                     logger.info("In-process semantic cache HIT for prompt.")
