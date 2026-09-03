@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 
 from api.routes import router as api_router
+from local_engine import router as compute_router
 from db.database import init_db, create_api_key, get_key_analytics
 
 load_dotenv(override=True)
@@ -69,6 +70,7 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 app.include_router(api_router, prefix="/api/v1")
 app.include_router(api_router, prefix="/v1")
+app.include_router(compute_router)
 
 # Mount frontend-app for static files
 app.mount("/static", StaticFiles(directory="frontend-app"), name="static")

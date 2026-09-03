@@ -41,7 +41,7 @@ class SemanticCache:
             from qdrant_client import AsyncQdrantClient
             logger.info("Initialising Async Qdrant client…")
             self._client = AsyncQdrantClient(
-                url=os.getenv("QDRANT_URL", ":memory:"),
+                location=os.getenv("QDRANT_URL", ":memory:"),
                 api_key=os.getenv("QDRANT_API_KEY", None),
             )
             self._client.set_model(_EMBEDDING_MODEL, threads=1)
@@ -60,7 +60,7 @@ class SemanticCache:
             logger.error(self._init_error, exc_info=True)
             raise RuntimeError(self._init_error) from exc
 
-    async def check_cache(self, prompt: str) -> Optional[dict]:
+    async def check_cache(self, prompt: str, strictness: float = 0.92) -> Optional[dict]:
         """
         Query the collection for a semantically similar prompt.
 
@@ -79,16 +79,14 @@ class SemanticCache:
 
         hit = results[0]
         # Qdrant cosine score is similarity (1.0 = exact match).
-        # Convert to distance (0.0 = exact match) to maintain compatibility with ChromaDB thresholds.
-        distance = 1.0 - hit.score
         
-        if distance > _SIMILARITY_THRESHOLD:
+        if hit.score < strictness:
             return None
 
         return {
             "prompt": hit.document,
             "response": hit.metadata.get("response", ""),
-            "distance": distance,
+            "distance": 1.0 - hit.score,
         }
 
     async def save_to_cache(self, prompt: str, response: str) -> None:
