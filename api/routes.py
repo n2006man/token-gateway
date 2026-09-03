@@ -1,39 +1,34 @@
 """
-API route definitions for the Token Compression & Caching Gateway.
-
-Provides two interfaces to the same cache → compress → LLM pipeline:
-  • POST /api/v1/generate          — custom gateway format
-  • POST /v1/chat/completions      — OpenAI-compatible format
-  • GET  /v1/analytics/summary     — dashboard analytics
+API Routes for Cloud Gateway (Render Lightweight Server).
+Implements lightweight HTTP orchestration, API key proxy management, persistent SQLite analytics,
+and remote async forwarding via httpx to the Local Edge Compute Node (LLMLingua-2 & Qdrant) with fail-open fallback.
 """
 
-from __future__ import annotations
-
 import asyncio
-import logging
-import traceback
-
-from fastapi import APIRouter, Header
-from fastapi.responses import JSONResponse, StreamingResponse
 import json
-from pydantic import BaseModel, Field
+import logging
+import os
+import time
+import traceback
+import uuid
 from typing import Optional
 
-from services.cache import SemanticCache
-from services.compressor import Compressor
-from db.database import log_usage, get_summary
+import httpx
+from fastapi import APIRouter, Header, Request, Depends, Query, status
+from fastapi.responses import JSONResponse, StreamingResponse
+
 from api.schemas import (
-    ChatCompletionRequest,
-    ChatCompletionResponse,
-    Choice,
-    ChoiceMessage,
-    GatewayTelemetry,
-    Usage,
+    GenerateRequest,
+    GenerateResponse,
+    ErrorResponse,
+    CompletionRequest,
 )
+from db.database import log_usage, get_analytics_summary, get_key_analytics, create_api_key, list_api_keys
+from api.auth import verify_kinetic_key
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["generation"])
+router = APIRouter()
 
 # ---------------------------------------------------------------------------
 # Lazy LiteLLM loader — defers the ~107 MB import to first use so that
@@ -42,493 +37,456 @@ router = APIRouter(tags=["generation"])
 _litellm_module = None
 
 def _get_litellm():
+    """Import litellm on first call and cache it."""
     global _litellm_module
     if _litellm_module is None:
         import litellm
         _litellm_module = litellm
     return _litellm_module
 
-# ---------------------------------------------------------------------------
-# Singleton service instances (lazy — heavy init happens on first request)
-# ---------------------------------------------------------------------------
-_cache = SemanticCache()
-_compressor = Compressor()
-
-# Max time (seconds) to wait for compression before timing out.
-# First request may take longer due to model loading from disk cache.
-_COMPRESS_TIMEOUT = 60
-
-# Default compression ratio when the caller doesn't specify one.
 _DEFAULT_COMPRESSION = 0.7
+_TARGET_LLM_MODEL = "gemini/gemini-3.6-flash"
+
+# ── Dynamic Pricing Registry (input cost per 1M tokens) ───────────────────────
+MODEL_PRICING_PER_1M_TOKENS = {
+    "claude-3-opus-20240229": 15.00,
+    "claude-3-5-sonnet-20240620": 3.00,
+    "claude-3-haiku-20240307": 0.25,
+    "gpt-4o": 2.50,
+    "gpt-4o-mini": 0.15,
+    "gpt-4-turbo": 10.00,
+    "gpt-3.5-turbo": 0.50,
+    "gemini-1.5-pro": 3.50,
+    "gemini-1.5-flash": 0.075,
+    "gemini/gemini-3.6-flash": 0.15,
+}
+DEFAULT_PRICE_PER_1M = 1.00
 
 
-# ---------------------------------------------------------------------------
-# Request / Response schemas  (custom gateway format)
-# ---------------------------------------------------------------------------
-
-class GenerateRequest(BaseModel):
-    prompt: str = Field(..., min_length=1, description="The raw user prompt.")
-    target_compression: float = Field(
-        default=0.7,
-        ge=0.05,
-        le=1.0,
-        description="Target compression ratio (0.05–1.0). Lower = more aggressive.",
-    )
+def calculate_savings(model_name: str, original_tokens: int, compressed_tokens: int) -> float:
+    """Calculate dollar savings using model-aware pricing with normalization."""
+    normalized = model_name.lower().strip() if model_name else ""
+    price = MODEL_PRICING_PER_1M_TOKENS.get(normalized, DEFAULT_PRICE_PER_1M)
+    tokens_saved = max(0, original_tokens - compressed_tokens)
+    return round((tokens_saved / 1_000_000) * price, 6)
 
 
-class GenerateResponse(BaseModel):
-    original_prompt: str
-    compressed_prompt: str
-    simulated_response: str
-    original_tokens: int
-    compressed_tokens: int
-    dollars_saved_estimate: float
-    cache_hit: bool
-    compression_note: Optional[str] = None
+async def _log_usage_bg(api_key: str, original_tokens: int, compressed_tokens: int,
+                        cost_saved_usd: float, cache_hit: bool, compressed: bool = True,
+                        model: str = "unknown", latency_ms: float = 0.0) -> None:
+    """Fire-and-forget telemetry logging — runs in a thread pool so it never blocks the response."""
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, lambda: log_usage(
+        api_key, original_tokens, compressed_tokens, cost_saved_usd,
+        cache_hit, compressed, model, latency_ms
+    ))
 
 
-class ErrorResponse(BaseModel):
-    error: str
-    detail: str
-    stage: str
-
-
-# ---------------------------------------------------------------------------
-# Mock LLM call — swap for real client later
-# ---------------------------------------------------------------------------
-
-async def _mock_llm_call(compressed_prompt: str) -> str:
+def estimate_token_count(text: str) -> int:
     """
-    Placeholder that simulates an LLM API response.
-    Replace this with a real httpx call once API keys are configured.
+    Lightweight approximation of token count (~4 chars or ~0.75 words per token).
+    Runs with zero memory overhead without importing heavy PyTorch/tiktoken bindings onto Render.
     """
-    return (
-        f"[SIMULATED RESPONSE] — This is a mock reply to the compressed prompt. "
-        f"The gateway successfully compressed your input and would forward it to "
-        f"the LLM provider. Compressed prompt length: {len(compressed_prompt)} chars."
-    )
+    if not text:
+        return 0
+    char_est = max(1, len(text) // 4)
+    word_est = max(1, int(len(text.split()) * 1.33))
+    return int((char_est + word_est) / 2)
 
 
-# ===================================================================
-#  SHARED PIPELINE — used by both the custom and OpenAI endpoints
-# ===================================================================
+async def _save_to_edge_cache(prompt: str, response_text: str) -> None:
+    """Asynchronously forwards a completed LLM reply to the Local Compute Node for Qdrant embedding storage."""
+    compute_url = os.getenv("COMPUTE_NODE_URL", "").strip().rstrip("/")
+    if not compute_url or not response_text:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=5.0, headers={"ngrok-skip-browser-warning": "true"}) as client:
+            await client.post(
+                f"{compute_url}/compute/cache",
+                json={"action": "save", "prompt": prompt, "response_text": response_text},
+            )
+            logger.info("Successfully forwarded response to Edge Compute Node for Qdrant storage.")
+    except Exception as exc:
+        logger.warning("Failed to save response to Edge Compute Node (non-fatal): %s", exc)
+
+
+@router.post("/keys", tags=["auth"], status_code=status.HTTP_201_CREATED)
+@router.post("/keys/generate", tags=["auth"], status_code=status.HTTP_201_CREATED)
+async def generate_proxy_key():
+    """Generates and returns a new persistent sk-kinetic-... API proxy key in SQLite."""
+    return create_api_key()
+
+
+@router.get("/keys", tags=["auth"])
+async def get_proxy_keys():
+    """Returns a list of all created API proxy keys (useful for dashboard selector)."""
+    return {"keys": list_api_keys()}
+
+
+@router.get("/analytics", tags=["analytics"])
+async def get_scoped_analytics(
+    api_key: Optional[str] = Query(None, description="Filter usage logs by specific API key"),
+    authorization: Optional[str] = Header(None)
+):
+    """
+    Returns real-time aggregated stats (Total Tokens Saved, Dollars Saved, Request Count, Recent Logs)
+    filtered by the provided API key (checked via query parameter or Authorization Bearer header).
+    """
+    target_key = api_key
+    if not target_key and authorization and authorization.lower().startswith("bearer "):
+        target_key = authorization.split(" ", 1)[1].strip()
+
+    return get_key_analytics(api_key=target_key)
+
+
+@router.get("/analytics/summary", tags=["analytics"])
+async def get_analytics_legacy_summary():
+    """Legacy alias returning overall dashboard summary across all usage logs in SQLite."""
+    return get_analytics_summary()
+
 
 async def _run_pipeline(
     prompt: str,
     target_compression: float = _DEFAULT_COMPRESSION,
     skip_llm_call: bool = False,
+    use_cache: bool = True,
+    cache_strictness: float = 0.92,
+    min_compression_threshold: int = 500,
+    model_name: str = "unknown",
 ) -> dict | JSONResponse:
     """
-    Execute the full cache → compress → mock-LLM → cache-save pipeline.
-
-    Returns a *dict* with all telemetry on success, or a ``JSONResponse``
-    error on failure (caller can check with ``isinstance``).
+    Execute the semantic caching and prompt compression pipeline by communicating over HTTP
+    with the Local Edge Compute Node (COMPUTE_NODE_URL) using httpx.AsyncClient with a strict connect timeout.
+    Implements fail-open design: gracefully falls back to uncompressed direct routing with Cache Status MISS
+    and 0 tokens saved if the edge server is unreachable, timed out, or unconfigured.
     """
+    original_tokens = estimate_token_count(prompt)
+    compute_url = os.getenv("COMPUTE_NODE_URL", "").strip().rstrip("/")
 
-    cache_hit = False
-
-    # ---- 1. Cache look-up -------------------------------------------------
-    try:
-        hit = await _cache.check_cache(prompt)
-        if hit:
-            logger.info("Cache HIT (distance=%.4f)", hit["distance"])
-            original_tokens = len(prompt.split())
-            # Cache hit = zero tokens sent to the LLM provider
-            dollars_saved = round(
-                original_tokens / 1000 * 0.003, 6  # full cost saved
-            )
-            return {
-                "original_prompt": prompt,
-                "compressed_prompt": prompt,
-                "response_text": hit["response"],
-                "original_tokens": original_tokens,
-                "compressed_tokens": 0,
-                "dollars_saved_estimate": dollars_saved,
-                "cache_hit": True,
-                "compression_note": "Served from semantic cache — zero tokens sent to LLM.",
-            }
-        logger.info("Cache MISS — proceeding to compression.")
-    except Exception as exc:
-        logger.warning("Cache check failed (non-fatal): %s", exc)
-
-    # ---- 2. Compress ------------------------------------------------------
-    try:
-        comp = await asyncio.wait_for(
-            _compressor.compress(prompt, target_compression),
-            timeout=_COMPRESS_TIMEOUT,
-        )
-    except asyncio.TimeoutError:
-        logger.error("Compression timed out after %ds", _COMPRESS_TIMEOUT)
-        return JSONResponse(
-            status_code=504,
-            content={
-                "error": "CompressionTimeout",
-                "detail": (
-                    f"Compression took longer than {_COMPRESS_TIMEOUT}s. "
-                    f"The LLMLingua model may still be downloading. "
-                    f"Please retry in a few minutes."
-                ),
-                "stage": "llmlingua_compress",
-            },
-        )
-    except Exception as exc:
-        logger.error("Compression failed:\n%s", traceback.format_exc())
-        return JSONResponse(
-            status_code=500,
-            content={
-                "error": "CompressionError",
-                "detail": str(exc),
-                "stage": "llmlingua_compress",
-            },
-        )
-
-    compressed_prompt: str = comp["compressed_prompt"]
-    
-    if skip_llm_call:
+    if not compute_url:
+        logger.warning("COMPUTE_NODE_URL is not configured. Running in fail-open mode (bypassing edge compression/cache).")
         return {
             "original_prompt": prompt,
-            "compressed_prompt": compressed_prompt,
+            "compressed_prompt": prompt,
             "response_text": None,
-            "original_tokens": comp["original_tokens"],
-            "compressed_tokens": comp["compressed_tokens"],
-            "dollars_saved_estimate": comp["dollars_saved_estimate"],
+            "original_tokens": original_tokens,
+            "compressed_tokens": original_tokens,
+            "dollars_saved_estimate": 0.0,
             "cache_hit": False,
-            "compression_note": comp.get("compression_note"),
+            "compression_note": "Fail-Open: COMPUTE_NODE_URL not configured; uncompressed prompt forwarded directly to LLM.",
         }
 
-    # ---- 3. Mock LLM call -------------------------------------------------
-    try:
-        response_text = await _mock_llm_call(compressed_prompt)
-    except Exception as exc:
-        logger.error("LLM call failed: %s", exc)
-        return JSONResponse(
-            status_code=500,
-            content={
-                "error": "LLMCallError",
-                "detail": str(exc),
-                "stage": "llm_call",
-            },
-        )
+    # Strict connect timeout (5.0s) guarantees the Render server never stalls if Ngrok / laptop goes offline
+    client_timeout = httpx.Timeout(30.0, connect=5.0)
+    async with httpx.AsyncClient(timeout=client_timeout, headers={"ngrok-skip-browser-warning": "true"}) as client:
+        # 1. Edge Semantic Cache Check
+        if use_cache:
+            try:
+                logger.info("Querying Edge Compute Node cache at %s/compute/cache...", compute_url)
+                cache_res = await client.post(
+                    f"{compute_url}/compute/cache",
+                    json={"action": "check", "prompt": prompt, "strictness": cache_strictness},
+                    timeout=5.0,
+                )
+                if cache_res.status_code == 200:
+                    hit_data = cache_res.json()
+                    if hit_data.get("cache_hit") and hit_data.get("response_text"):
+                        logger.info("Edge semantic cache HIT for prompt.")
+                        dollars_saved = calculate_savings(model_name, original_tokens, 0)
+                        return {
+                            "original_prompt": prompt,
+                            "compressed_prompt": prompt,
+                            "response_text": hit_data["response_text"],
+                            "original_tokens": original_tokens,
+                            "compressed_tokens": 0,
+                            "dollars_saved_estimate": dollars_saved,
+                            "cache_hit": True,
+                            "compression_note": "Served from Edge Qdrant Cache — zero tokens sent to upstream LLM.",
+                        }
+                    logger.info("Edge semantic cache MISS — proceeding to edge compression.")
+                else:
+                    logger.warning("Edge cache check returned HTTP %d: %s", cache_res.status_code, cache_res.text)
+            except (httpx.ConnectError, httpx.TimeoutException, Exception) as exc:
+                logger.warning("Edge Compute Node unreachable or timed out during cache check (non-fatal fail-open): %s", exc)
 
-    # ---- 4. Persist to cache ----------------------------------------------
-    try:
-        _cache.save_to_cache(prompt, response_text)
-    except Exception as exc:
-        logger.warning("Cache save failed (non-fatal): %s", exc)
+        # 2. Edge Prompt Compression
+        try:
+            logger.info("Requesting Edge LLMLingua-2 compression from %s/compute/compress...", compute_url)
+            comp_res = await client.post(
+                f"{compute_url}/compute/compress",
+                json={
+                    "prompt": prompt, 
+                    "target_compression": target_compression,
+                    "min_compression_threshold": min_compression_threshold
+                },
+            )
+            if comp_res.status_code == 200:
+                comp_data = comp_res.json()
+                return {
+                    "original_prompt": prompt,
+                    "compressed_prompt": comp_data.get("compressed_prompt", prompt),
+                    "response_text": None,
+                    "original_tokens": comp_data.get("original_tokens", original_tokens),
+                    "compressed_tokens": comp_data.get("compressed_tokens", original_tokens),
+                    "dollars_saved_estimate": comp_data.get("dollars_saved_estimate", 0.0),
+                    "cache_hit": False,
+                    "compression_note": comp_data.get("compression_note", "Compressed via Edge Node LLMLingua-2."),
+                }
+            else:
+                logger.warning("Edge compression returned HTTP %d. Bypassing compression.", comp_res.status_code)
+        except (httpx.ConnectError, httpx.TimeoutException, Exception) as exc:
+            logger.warning("Edge Compute Node unreachable or timed out during compression (non-fatal fail-open): %s", exc)
 
-    # ---- 5. Return result dict --------------------------------------------
+    # Fail-open fallback: use uncompressed prompt if edge node is offline, threw ConnectError, or timed out
     return {
         "original_prompt": prompt,
-        "compressed_prompt": compressed_prompt,
-        "response_text": response_text,
-        "original_tokens": comp["original_tokens"],
-        "compressed_tokens": comp["compressed_tokens"],
-        "dollars_saved_estimate": comp["dollars_saved_estimate"],
+        "compressed_prompt": prompt,
+        "response_text": None,
+        "original_tokens": original_tokens,
+        "compressed_tokens": original_tokens,
+        "dollars_saved_estimate": 0.0,
         "cache_hit": False,
-        "compression_note": comp.get("compression_note"),
+        "compression_note": "Fail-Open: Edge Compute Node unreachable; direct uncompressed prompt forwarded to LLM with 0 tokens saved (Cache MISS).",
     }
 
 
-# ===================================================================
-#  POST /api/v1/generate   — custom gateway format
-# ===================================================================
+@router.post("/generate", response_model=GenerateResponse, tags=["custom"])
+async def generate_custom(body: GenerateRequest):
+    """Custom gateway endpoint for compressing prompts and testing edge pipeline stats without Bearer auth."""
+    res = await _run_pipeline(
+        body.prompt, 
+        body.target_compression,
+        use_cache=body.use_cache,
+        cache_strictness=body.cache_strictness,
+        min_compression_threshold=body.min_compression_threshold,
+        model_name="gateway-test",
+    )
+    if isinstance(res, JSONResponse):
+        return res
 
-@router.post(
-    "/generate",
-    response_model=GenerateResponse,
-    responses={
-        500: {"model": ErrorResponse, "description": "Internal processing error"},
-    },
-)
-async def generate(body: GenerateRequest):
-    """
-    Custom gateway endpoint.
+    original_tokens = res["original_tokens"]
+    compressed_tokens = res["compressed_tokens"]
+    dollars_saved = res["dollars_saved_estimate"]
+    cache_hit = res["cache_hit"]
 
-    1. Check semantic cache → return immediately on hit.
-    2. Compress the prompt via LLMLingua.
-    3. Call the (mock) LLM API.
-    4. Cache the result.
-    5. Return full telemetry to the caller.
-    """
-    result = await _run_pipeline(body.prompt, body.target_compression)
+    # Fire-and-forget telemetry logging
+    asyncio.create_task(_log_usage_bg("anonymous", original_tokens, compressed_tokens, dollars_saved, cache_hit, compressed=True, model="gateway-test"))
 
-    # Pipeline returned an error response
-    if isinstance(result, JSONResponse):
-        return result
+    response_text = res["response_text"] or f"[GATEWAY SIMULATED REPLY] Compressed ({len(res['compressed_prompt'])} chars) sent cleanly."
+
+    if not res["cache_hit"]:
+        try:
+            await _save_to_edge_cache(body.prompt, response_text)
+        except Exception as e:
+            logger.warning("Failed to save to edge cache: %s", e)
 
     return GenerateResponse(
-        original_prompt=result["original_prompt"],
-        compressed_prompt=result["compressed_prompt"],
-        simulated_response=result["response_text"],
-        original_tokens=result["original_tokens"],
-        compressed_tokens=result["compressed_tokens"],
-        dollars_saved_estimate=result["dollars_saved_estimate"],
-        cache_hit=result["cache_hit"],
-        compression_note=result["compression_note"],
+        original_prompt=res["original_prompt"],
+        compressed_prompt=res["compressed_prompt"],
+        simulated_response=response_text,
+        original_tokens=original_tokens,
+        compressed_tokens=compressed_tokens,
+        dollars_saved_estimate=dollars_saved,
+        cache_hit=cache_hit,
+        compression_note=res["compression_note"],
     )
 
 
-# ===================================================================
-#  POST /v1/chat/completions   — OpenAI-compatible format
-# ===================================================================
-
-@router.post(
-    "/chat/completions",
-    response_model=ChatCompletionResponse,
-    tags=["openai-compat"],
-    responses={
-        500: {"model": ErrorResponse, "description": "Internal processing error"},
-    },
-)
+@router.post("/chat/completions", tags=["openai"])
 async def chat_completions(
-    body: ChatCompletionRequest,
-    x_compress_prompt: Optional[str] = Header(
-        default=None,
-        description=(
-            "Toggle compression on/off. "
-            "'true' (default) = run through LLMLingua + cache. "
-            "'false' = bypass compression and caching entirely."
-        ),
-    ),
-    x_compress_ratio: Optional[float] = Header(
-        default=None,
-        description=(
-            "Override the compression ratio (0.05–1.0). "
-            "Falls back to 0.7 if omitted."
-        ),
-    ),
+    body: CompletionRequest,
+    api_key: str = Depends(verify_kinetic_key),
+    x_compress_prompt: Optional[str] = Header(default="true"),
+    x_compress_ratio: Optional[float] = Header(default=None),
+    # ── BYOK (Bring Your Own Key) Header Overrides ──
+    x_upstream_key: Optional[str] = Header(default=None),
+    x_kinetic_cache_strictness: Optional[float] = Header(default=None),
+    x_kinetic_bypass_threshold: Optional[int] = Header(default=None),
+    x_kinetic_precision: Optional[str] = Header(default=None),
 ):
     """
-    OpenAI-compatible chat completions endpoint.
-
-    Extracts the last user message, optionally compresses it via
-    LLMLingua, and returns a standard OpenAI response with an
-    extra ``gateway_telemetry`` key for the React dashboard.
-
-    **Headers (optional):**
-
-    - ``x-compress-prompt``: ``"true"`` (default) or ``"false"``.
-      When ``"false"``, compression and caching are bypassed.
-    - ``x-compress-ratio``: float override for the compression
-      ratio slider (e.g. ``0.3``). Ignored when compression is off.
+    OpenAI-compatible chat completions endpoint requiring valid Bearer API key authentication.
+    Forwards high-RAM compression and vector searching to the Local Compute Node over HTTP (COMPUTE_NODE_URL).
+    Supports BYOK header overrides for per-request configuration.
     """
+    request_start = time.time()
 
-    # ---- Extract the last user message ------------------------------------
     user_messages = [m for m in body.messages if m.role == "user"]
     if not user_messages:
         return JSONResponse(
             status_code=400,
-            content={
-                "error": {
-                    "message": "No user message found in the messages array.",
-                    "type": "invalid_request_error",
-                    "param": "messages",
-                    "code": None,
-                }
-            },
+            content={"error": {"message": "No user message found.", "type": "invalid_request_error"}},
         )
 
     prompt = user_messages[-1].content
-    original_tokens = len(prompt.split())
+    if not prompt or not prompt.strip():
+        return JSONResponse(
+            status_code=400,
+            content={"error": {"message": "User message content cannot be empty.", "type": "invalid_request_error"}},
+        )
 
-    # ---- Decide whether compression is enabled ----------------------------
     compress_enabled = (x_compress_prompt or "true").strip().lower() != "false"
 
+    # Resolve the upstream model name (for pricing + LiteLLM routing)
+    resolved_model = body.model if body.model and body.model != "gateway-llmlingua" else _TARGET_LLM_MODEL
+
+    # Apply BYOK header overrides (headers take precedence over body fields)
+    effective_cache_strictness = x_kinetic_cache_strictness if x_kinetic_cache_strictness is not None else (body.cache_strictness or 0.92)
+    effective_bypass_threshold = x_kinetic_bypass_threshold if x_kinetic_bypass_threshold is not None else (body.min_compression_threshold or 500)
+    effective_precision = float(x_kinetic_precision) if x_kinetic_precision is not None else None
+
+    # BYOK: Store per-request key override (never mutate global litellm.api_key)
+    _byok_key = x_upstream_key or None
+    if _byok_key:
+        logger.info("BYOK: Using client-provided upstream API key for this request.")
+
     if compress_enabled:
-        # Resolve the compression ratio: header > body > default
-        target_compression = (
-            x_compress_ratio
-            if x_compress_ratio is not None
-            else (body.target_compression or _DEFAULT_COMPRESSION)
+        target_ratio = effective_precision if effective_precision is not None else (
+            x_compress_ratio if x_compress_ratio is not None else (body.target_compression or _DEFAULT_COMPRESSION)
         )
-        # Clamp to valid range
-        target_compression = max(0.05, min(1.0, target_compression))
-
-        # ---- Run the full pipeline (skip mock LLM) -------------------------
-        result = await _run_pipeline(prompt, target_compression, skip_llm_call=True)
-
-        if isinstance(result, JSONResponse):
-            return result
-
-        compressed_prompt = result["compressed_prompt"]
-        response_text = result["response_text"]
-        compressed_tokens = result["compressed_tokens"]
-        dollars_saved = result["dollars_saved_estimate"]
-        cache_hit = result["cache_hit"]
-        compression_note = result["compression_note"]
+        pipe_result = await _run_pipeline(
+            prompt, 
+            target_ratio,
+            use_cache=body.use_cache,
+            cache_strictness=effective_cache_strictness,
+            min_compression_threshold=effective_bypass_threshold,
+            model_name=resolved_model,
+        )
+        if isinstance(pipe_result, JSONResponse):
+            return pipe_result
+        
+        original_tokens = pipe_result["original_tokens"]
+        compressed_tokens = pipe_result["compressed_tokens"]
+        cache_hit = pipe_result["cache_hit"]
+        note = pipe_result["compression_note"]
+        compressed_prompt = pipe_result["compressed_prompt"]
+        # Recalculate savings with dynamic model-aware pricing
+        dollars_saved = calculate_savings(resolved_model, original_tokens, compressed_tokens)
     else:
-        # ---- Bypass: no compression, no caching ---------------------------
-        logger.info("Compression BYPASSED via x-compress-prompt: false")
-        compressed_prompt = prompt
-        response_text = None
+        original_tokens = estimate_token_count(prompt)
         compressed_tokens = original_tokens
         dollars_saved = 0.0
         cache_hit = False
-        compression_note = "Compression bypassed (x-compress-prompt: false)."
+        note = "Compression bypassed by client header."
+        compressed_prompt = prompt
+        pipe_result = {"response_text": None}
 
-    # Clamp ratio to [0.0, 1.0] — ensures frontend never shows negative savings
-    compression_ratio = (
-        min(1.0, max(0.0, round(compressed_tokens / original_tokens, 3)))
-        if original_tokens > 0
-        else 1.0
-    )
+    tokens_saved = max(0, original_tokens - compressed_tokens)
+    ratio_val = round(compressed_tokens / max(1, original_tokens), 2)
+    safe_note = (note or "").encode("ascii", "ignore").decode("ascii")
 
-    # Simulate premium enterprise agent pricing ($10.00 per 1M input tokens)
-    tokens_saved = original_tokens - compressed_tokens
-    dollars_saved = round(tokens_saved * (10.0 / 1_000_000), 6)
-
-    # ---- Log to SQLite for analytics -------------------------------------
-    try:
-        log_usage(
-            original_tokens=original_tokens,
-            compressed_tokens=compressed_tokens,
-            dollars_saved=dollars_saved,
-            cache_hit=cache_hit,
-            compression_ratio=compression_ratio,
-            compressed=compress_enabled,
-        )
-    except Exception as exc:
-        logger.warning("Usage logging failed (non-fatal): %s", exc)
-
-    # Telemetry dict
-    gateway_telemetry = {
-        "original_tokens": original_tokens,
-        "compressed_tokens": compressed_tokens,
-        "compression_ratio": compression_ratio,
-        "dollars_saved_estimate": dollars_saved,
-        "cache_hit": cache_hit,
-        "compression_note": compression_note,
+    # Custom telemetry headers for streaming/frontend receipt
+    telemetry_headers = {
+        "x-gateway-original-tokens": str(original_tokens),
+        "x-gateway-compressed-tokens": str(compressed_tokens),
+        "x-gateway-tokens-saved": str(tokens_saved),
+        "x-gateway-dollars-saved": f"{dollars_saved:.6f}",
+        "x-gateway-cache-hit": "true" if cache_hit else "false",
+        "x-gateway-compression-ratio": str(ratio_val),
+        "x-gateway-compression-note": safe_note,
     }
 
+    # Fire-and-forget telemetry logging (non-blocking)
+    latency_ms = round((time.time() - request_start) * 1000, 2)
+    asyncio.create_task(_log_usage_bg(
+        api_key, original_tokens, compressed_tokens, dollars_saved,
+        cache_hit, compressed=compress_enabled, model=resolved_model, latency_ms=latency_ms
+    ))
+
+    # 1. STREAMING RESPONSE
     if body.stream:
-        headers = {
-            "x-gateway-original-tokens": str(original_tokens),
-            "x-gateway-compressed-tokens": str(compressed_tokens),
-            "x-gateway-compression-ratio": str(compression_ratio),
-            "x-gateway-dollars-saved": str(dollars_saved),
-            "x-gateway-cache-hit": str(cache_hit).lower(),
-            "x-gateway-compression-note": str(compression_note).encode('ascii', 'ignore').decode('ascii'),
-        }
-
         async def stream_generator():
-            if cache_hit:
-                # Simulate streamed response from cache
-                chunk_size = 5
-                for i in range(0, len(response_text), chunk_size):
-                    chunk = response_text[i:i+chunk_size]
-                    yield f'data: {json.dumps({"id": "chatcmpl-cached", "choices": [{"delta": {"content": chunk}}]})}\n\n'
-                    await asyncio.sleep(0.02)
-                yield "data: [DONE]\n\n"
-            else:
-                target_model = body.model if (body.model and body.model != "gateway-llmlingua") else "gemini/gemini-3.6-flash"
-                messages = [m.model_dump() if hasattr(m, "model_dump") else dict(m) for m in body.messages]
-                messages[-1]["content"] = compressed_prompt
-
-                accumulated_response = []
-                try:
-                    response = await _get_litellm().acompletion(model=target_model, messages=messages, stream=True)
-                    async for chunk in response:
-                        chunk_dict = chunk.model_dump() if hasattr(chunk, "model_dump") else dict(chunk)
-                        content = chunk_dict.get("choices", [{}])[0].get("delta", {}).get("content", "")
-                        if content:
-                            accumulated_response.append(content)
-                        yield f'data: {json.dumps(chunk_dict)}\n\n'
-                    
-                    if compress_enabled:
-                        try:
-                            await _cache.save_to_cache(prompt, "".join(accumulated_response))
-                        except Exception as exc:
-                            logger.warning("Cache save failed (non-fatal): %s", exc)
-
-                except Exception as exc:
-                    logger.error("LiteLLM stream failed: %s", traceback.format_exc())
-                    yield f'data: {json.dumps({"error": str(exc)})}\n\n'
-                
-                yield "data: [DONE]\n\n"
-
-        return StreamingResponse(stream_generator(), media_type="text/event-stream", headers=headers)
-
-    else:
-        # ---- Call LiteLLM if no cache hit (Non-Streamed) -------------------------------------
-        if not cache_hit:
-            target_model = body.model if (body.model and body.model != "gateway-llmlingua") else "gemini/gemini-3.6-flash"
-            
-            # Replace the last message content with our compressed text (or original text if bypassed)
-            messages = [m.model_dump() if hasattr(m, "model_dump") else dict(m) for m in body.messages]
-            messages[-1]["content"] = compressed_prompt
-
             try:
-                # Call the real LLM (we run it in a threadpool so we don't block asyncio)
-                loop = asyncio.get_running_loop()
-                real_response = await loop.run_in_executor(
-                    None, 
-                    lambda: _get_litellm().completion(model=target_model, messages=messages)
+                # If cache hit from edge node, stream the cached text in SSE chunks
+                if cache_hit and pipe_result["response_text"]:
+                    words = pipe_result["response_text"].split(" ")
+                    chunk_id = f"chatcmpl-{uuid.uuid4().hex[:8]}"
+                    for i, word in enumerate(words):
+                        token_text = word if i == 0 else " " + word
+                        data = {
+                            "id": chunk_id,
+                            "object": "chat.completion.chunk",
+                            "created": int(time.time()),
+                            "model": _TARGET_LLM_MODEL,
+                            "choices": [{"delta": {"content": token_text}, "index": 0, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(data)}\n\n"
+                        await asyncio.sleep(0.02)
+                    yield "data: [DONE]\n\n"
+                    return
+
+                # Otherwise call LiteLLM with Google Gemini async stream
+                messages = [{"role": "user", "content": compressed_prompt}]
+                stream_res = await _get_litellm().acompletion(
+                    model=_TARGET_LLM_MODEL,
+                    messages=messages,
+                    stream=True,
+                    api_key=_byok_key,
                 )
-                response_dict = real_response.model_dump()
-                response_text = response_dict["choices"][0]["message"]["content"]
-                
-                # Save the real LLM response to cache
-                if compress_enabled:
-                    try:
-                        await _cache.save_to_cache(prompt, response_text)
-                    except Exception as exc:
-                        logger.warning("Cache save failed (non-fatal): %s", exc)
-                        
+
+                collected_text = ""
+                async for chunk in stream_res:
+                    content = chunk.choices[0].delta.content or ""
+                    collected_text += content
+                    yield f"data: {json.dumps(chunk.model_dump())}\n\n"
+
+                yield "data: [DONE]\n\n"
+
+                # Forward completed streaming response to edge compute node for Qdrant embedding storage
+                if collected_text and not cache_hit:
+                    await _save_to_edge_cache(prompt, collected_text)
+
             except Exception as exc:
-                logger.error("LiteLLM call failed: %s", traceback.format_exc())
-                return JSONResponse(
-                    status_code=500,
-                    content={
-                        "error": "LLMCallError",
-                        "detail": str(exc),
-                        "stage": "litellm_call",
-                    },
-                )
-        else:
-            # If cache hit, fake a LiteLLM response structure
-            completion_tokens = len(response_text.split())
-            response_dict = {
-                "id": "chatcmpl-cached",
-                "object": "chat.completion",
-                "created": 0,
-                "model": "cached",
-                "choices": [{
-                    "index": 0,
-                    "message": {"role": "assistant", "content": response_text},
-                    "finish_reason": "stop"
-                }],
-                "usage": {
-                    "prompt_tokens": original_tokens,
-                    "completion_tokens": completion_tokens,
-                    "total_tokens": original_tokens + completion_tokens
-                }
-            }
+                logger.error("Streaming error: %s", exc, exc_info=True)
+                err_data = {"error": str(exc), "detail": "LiteLLM upstream streaming failure."}
+                yield f"data: {json.dumps(err_data)}\n\n"
+                yield "data: [DONE]\n\n"
 
-        response_dict["gateway_telemetry"] = gateway_telemetry
-        return response_dict
+        return StreamingResponse(stream_generator(), media_type="text/event-stream", headers=telemetry_headers)
 
-
-# ===================================================================
-#  GET /v1/analytics/summary   — dashboard analytics
-# ===================================================================
-
-@router.get("/analytics/summary", tags=["analytics"])
-async def analytics_summary():
-    """
-    Aggregated usage analytics for the React dashboard.
-
-    Returns total requests, token counts, dollar savings,
-    cache hit rate, and the 10 most recent log entries.
-    """
+    # 2. NON-STREAMING RESPONSE
     try:
-        return get_summary()
+        if cache_hit and pipe_result["response_text"]:
+            reply = pipe_result["response_text"]
+        else:
+            messages = [{"role": "user", "content": compressed_prompt}]
+            completion = await _get_litellm().acompletion(
+                model=_TARGET_LLM_MODEL,
+                messages=messages,
+                stream=False,
+                api_key=_byok_key,
+            )
+            reply = completion.choices[0].message.content or ""
+            if reply and not cache_hit:
+                await _save_to_edge_cache(prompt, reply)
+
+        resp_body = {
+            "id": f"chatcmpl-{uuid.uuid4().hex[:8]}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": _TARGET_LLM_MODEL,
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": reply},
+                    "finish_reason": "stop",
+                    "index": 0,
+                }
+            ],
+            "gateway_telemetry": {
+                "original_tokens": original_tokens,
+                "compressed_tokens": compressed_tokens,
+                "compression_ratio": ratio_val,
+                "dollars_saved_estimate": dollars_saved,
+                "cache_hit": cache_hit,
+                "compression_note": note,
+            },
+        }
+        return JSONResponse(content=resp_body, headers=telemetry_headers)
+
     except Exception as exc:
-        logger.error("Analytics query failed: %s", exc)
+        logger.error("Non-streaming generation error: %s", exc, exc_info=True)
         return JSONResponse(
             status_code=500,
-            content={
-                "error": "AnalyticsError",
-                "detail": str(exc),
-                "stage": "analytics_query",
-            },
+            content={"error": "LLAGenerationError", "detail": str(exc), "stage": "litellm_call"},
+            headers=telemetry_headers,
         )

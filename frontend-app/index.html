@@ -3,696 +3,1029 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kinetic Gateway</title>
-
-  <!-- Google Fonts: Inter and Material Symbols Outlined -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
-
-  <!-- Tailwind CSS -->
+  <title>Kinetic Gateway ΓÇö AI Compression & Caching Dashboard</title>
+  <meta name="description" content="Kinetic Gateway: Hybrid AI prompt compression and semantic caching dashboard powered by LLMLingua-2 and Qdrant.">
+  
+  <!-- React & ReactDOM CDN -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
           fontFamily: {
-            sans: ['Inter', 'sans-serif'],
-          },
-          colors: {
-            canvas: '#050505',
-            surface: {
-              0: '#0e0e0e',
-              1: '#1c1b1b',
-              2: '#201f1f',
-              3: '#2a2a2a',
-              4: '#353534',
-              card: '#0f0f0f'
-            },
-            accent: {
-              primary: '#adc6ff',
-              primarydim: '#85a7ff',
-            },
-            text: {
-              primary: '#e5e2e1',
-              muted: '#a1a1aa',
-              variant: '#c2c6d6'
-            },
-            border: '#1f1f1f'
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['SF Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
           },
           borderRadius: {
-            'card': '32px',
-          },
-          boxShadow: {
-            'glow': '0 0 20px rgba(173, 198, 255, 0.15)',
+            'card': '12px'
           }
         }
       }
     }
   </script>
 
-  <!-- React & ReactDOM -->
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <!-- Babel -->
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-
+  <!-- Fonts & Icons -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet" />
+  
   <style>
     body {
       background-color: #050505;
-      color: #e5e2e1;
-      font-family: 'Inter', sans-serif;
+      color: #e4e4e7;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+    /* ΓöÇΓöÇ Subtle film grain overlay ΓöÇΓöÇ */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      opacity: 0.04;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 9999;
+    }
+    /* ΓöÇΓöÇ Subtle top vignette wash ΓöÇΓöÇ */
+    body::after {
+      content: '';
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 50vh;
+      background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(94,106,210,0.06) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
     }
     .material-symbols-outlined {
-      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+      vertical-align: middle;
+      user-select: none;
     }
-    
-    /* Custom Range Slider Styling */
+    /* ΓöÇΓöÇ Range slider ΓöÇΓöÇ */
     input[type=range] {
       -webkit-appearance: none;
       width: 100%;
       background: transparent;
     }
-    input[type=range]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      height: 16px;
-      width: 16px;
-      border-radius: 50%;
-      background: #adc6ff;
-      cursor: pointer;
-      margin-top: -6px;
-      box-shadow: 0 0 10px rgba(173, 198, 255, 0.5);
-    }
+    input[type=range]:focus { outline: none; }
     input[type=range]::-webkit-slider-runnable-track {
       width: 100%;
-      height: 4px;
+      height: 2px;
       cursor: pointer;
-      background: #2a2a2a;
-      border-radius: 2px;
+      background: rgba(255,255,255,0.10);
+      border-radius: 1px;
     }
-    input[type=range]:focus {
-      outline: none;
-    }
-    input[type=range]::-moz-range-track {
-      width: 100%;
-      height: 4px;
-      cursor: pointer;
-      background: #2a2a2a;
-      border-radius: 2px;
-    }
-    input[type=range]::-moz-range-thumb {
-      height: 16px;
-      width: 16px;
+    input[type=range]::-webkit-slider-thumb {
+      height: 12px;
+      width: 12px;
       border-radius: 50%;
-      background: #adc6ff;
+      background: #e4e4e7;
       cursor: pointer;
+      -webkit-appearance: none;
+      margin-top: -5px;
       border: none;
-      box-shadow: 0 0 10px rgba(173, 198, 255, 0.5);
+      box-shadow: none;
     }
-    
-    /* Animations */
-    @keyframes pulse-dot {
-      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); }
-      70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); }
-      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
-    }
-    .status-dot-green {
-      background-color: #22c55e;
-      animation: pulse-dot 2s infinite;
-    }
-    .status-dot-red {
-      background-color: #ef4444;
-    }
-    
-    @keyframes fade-in {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .animate-fade-in {
-      animation: fade-in 0.3s ease-out forwards;
-    }
-    
-    @keyframes slide-in-toast {
-      from { transform: translateX(100%); opacity: 0; }
-      to { transform: translateX(0); opacity: 1; }
-    }
-    .toast-enter {
-      animation: slide-in-toast 0.3s ease-out forwards;
-    }
-
-    /* Scrollbar */
-    ::-webkit-scrollbar {
-      width: 8px;
-      height: 8px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #050505; 
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #2a2a2a; 
-      border-radius: 4px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #353534; 
-    }
+    /* ΓöÇΓöÇ Select ΓöÇΓöÇ */
+    select { color-scheme: dark; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
   <div id="root" class="flex-grow flex flex-col"></div>
 
   <script type="text/babel">
-    const { useState, useEffect, useRef, useMemo } = React;
+    const { useState, useEffect, useRef } = React;
 
-    const NGROK_URL = "https://cyclist-hankie-pretzel.ngrok-free.dev"; // Paste your ngrok URL here
-    const API_BASE = NGROK_URL || '';
+    // Relative path routing ensures universal functionality on local ports and Render cloud domains
+    const NGROK_URL = "http://localhost:8000";
+    const API_BASE = NGROK_URL === "http://localhost:8000" ? "" : NGROK_URL;
 
-    // UI Components
-    const Card = ({ children, className = '', glow = false }) => (
-      <div className={`bg-surface-card border border-border rounded-card p-6 ${glow ? 'hover:shadow-glow transition-shadow duration-300' : ''} ${className}`}>
-        {children}
-      </div>
-    );
+    function App() {
+      const [activeTab, setActiveTab] = useState("console");
+      const [status, setStatus] = useState("connecting");
+      const [toasts, setToasts] = useState([]);
+      
+      // API Keys & Authentication State
+      const [apiKeys, setApiKeys] = useState([]);
+      const [activeKey, setActiveKey] = useState(localStorage.getItem("kinetic_active_key") || "");
+      const [keyLoading, setKeyLoading] = useState(false);
+      const [filterKey, setFilterKey] = useState("all");
 
-    const SubCard = ({ children, className = '' }) => (
-      <div className={`bg-surface-1 border border-border rounded-2xl p-4 ${className}`}>
-        {children}
-      </div>
-    );
-
-    const Toast = ({ message, type = 'error', onClose }) => {
-      useEffect(() => {
-        const timer = setTimeout(() => onClose(), 5000);
-        return () => clearTimeout(timer);
-      }, [onClose]);
-
-      return (
-        <div className="fixed top-20 right-6 z-50 toast-enter">
-          <div className={`flex items-center gap-3 px-4 py-3 rounded-lg border shadow-lg ${
-            type === 'error' ? 'bg-red-950/50 border-red-900 text-red-200' : 'bg-green-950/50 border-green-900 text-green-200'
-          }`}>
-            <span className="material-symbols-outlined text-xl">
-              {type === 'error' ? 'error' : 'check_circle'}
-            </span>
-            <span className="text-sm font-medium">{message}</span>
-            <button onClick={onClose} className="ml-2 hover:opacity-70">
-              <span className="material-symbols-outlined text-sm">close</span>
-            </button>
-          </div>
-        </div>
-      );
-    };
-
-    const Header = ({ status, activeTab, setActiveTab }) => (
-      <header className="border-b border-border bg-surface-0/80 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-8">
-            <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-              <span className="material-symbols-outlined text-accent-primary">blur_on</span>
-              Kinetic Gateway
-            </h1>
-            
-            <nav className="flex gap-1 bg-surface-1 p-1 rounded-lg border border-border">
-              {['Console', 'Analytics'].map(tab => (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                    activeTab === tab 
-                      ? 'bg-surface-3 text-text-primary shadow-sm' 
-                      : 'text-text-muted hover:text-text-primary hover:bg-surface-2'
-                  }`}
-                >
-                  {tab}
-                </button>
-              ))}
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2 text-sm bg-surface-1 px-3 py-1.5 rounded-full border border-border">
-              <div className={`w-2 h-2 rounded-full ${status === 'connected' ? 'status-dot-green' : 'status-dot-red'}`}></div>
-              <span className={status === 'connected' ? 'text-text-variant' : 'text-red-400'}>
-                {status === 'connected' ? 'Connected' : 'Disconnected'}
-              </span>
-            </div>
-            <button className="text-text-muted hover:text-text-primary transition-colors">
-              <span className="material-symbols-outlined">sensors</span>
-            </button>
-          </div>
-        </div>
-      </header>
-    );
-
-    const Footer = () => (
-      <footer className="border-t border-border mt-auto py-6">
-        <div className="max-w-6xl mx-auto px-6 flex justify-between items-center text-sm text-text-muted">
-          <p>&copy; 2025 Kinetic Gateway. All rights reserved.</p>
-          <div className="flex gap-4">
-            <a href="#" className="hover:text-accent-primary transition-colors">Privacy</a>
-            <a href="#" className="hover:text-accent-primary transition-colors">Terms</a>
-            <a href="#" className="hover:text-accent-primary transition-colors">API Docs</a>
-          </div>
-        </div>
-      </footer>
-    );
-
-    // Tabs
-    const ConsoleTab = ({ addToast }) => {
-      const [prompt, setPrompt] = useState('');
+      // Prompt Playground State
+      const [prompt, setPrompt] = useState("");
       const [enableCompression, setEnableCompression] = useState(true);
-      const [compressionSlider, setCompressionSlider] = useState(50);
+      const [sliderVal, setSliderVal] = useState(70); // Maps to 0.70 ratio
+      const [useCache, setUseCache] = useState(true);
+      const [cacheStrictness, setCacheStrictness] = useState(0.92);
+      const [minCompressionThreshold, setMinCompressionThreshold] = useState(500);
       const [loading, setLoading] = useState(false);
-      const [result, setResult] = useState(null);
-      const [showTelemetry, setShowTelemetry] = useState(false);
+      const [response, setResponse] = useState("");
+      const [telemetry, setTelemetry] = useState(null);
+      const [showRawTelemetry, setShowRawTelemetry] = useState(false);
 
-      const ratio = (0.05 + (compressionSlider / 100) * 0.95).toFixed(2);
-      const precisionLabel = compressionSlider < 33 ? 'Aggressive' : compressionSlider > 66 ? 'Light' : 'Balanced';
+      // Analytics State
+      const [analytics, setAnalytics] = useState({
+        total_requests: 0,
+        total_original_tokens: 0,
+        total_compressed_tokens: 0,
+        total_tokens_saved: 0,
+        total_dollars_saved: 0.0,
+        cache_hit_rate: 0.0,
+        recent_activity: [],
+        filter_api_key: "all"
+      });
+      const [timeFilter, setTimeFilter] = useState("30D");
+
+      const addToast = (msg, type = "info") => {
+        const id = Date.now() + Math.random();
+        setToasts(prev => [...prev, { id, msg, type }]);
+        setTimeout(() => {
+          setToasts(prev => prev.filter(t => t.id !== id));
+        }, 5000);
+      };
+
+      // Robust liveness check ensuring status indicator switches to Connected immediately when server responds
+      const pingHealth = async () => {
+        try {
+          const res = await fetch(`${API_BASE}/health`, {
+            headers: { 'ngrok-skip-browser-warning': 'true', 'Authorization': `Bearer ${activeKey}`, 'Content-Type': 'application/json' }
+          });
+          if (res.ok) {
+            setStatus(prev => {
+              if (prev === "disconnected") addToast("Connected to Gateway Server", "success");
+              return "connected";
+            });
+            return true;
+          } else {
+            throw new Error(`HTTP ${res.status}`);
+          }
+        } catch (err) {
+          setStatus(prev => {
+            if (prev !== "disconnected") addToast("Disconnected from Gateway Server", "error");
+            return "disconnected";
+          });
+          return false;
+        }
+      };
+
+      // Fetch all available API Keys with safe fallback
+      const fetchApiKeys = async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/v1/keys`, {
+            headers: { 'ngrok-skip-browser-warning': 'true', 'Authorization': `Bearer ${activeKey}`, 'Content-Type': 'application/json' }
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const keysList = data.keys || [];
+            setApiKeys(keysList);
+            // Auto-select first key if none currently saved
+            if (!activeKey && keysList.length > 0) {
+              const firstKey = keysList[0].api_key;
+              setActiveKey(firstKey);
+              localStorage.setItem("kinetic_active_key", firstKey);
+            }
+          }
+        } catch (err) {
+          console.warn("Could not retrieve API keys:", err);
+        }
+      };
+
+      // Generate a new sk-kinetic-... API proxy key
+      const handleGenerateKey = async () => {
+        setKeyLoading(true);
+        try {
+          const res = await fetch(`${API_BASE}/api/v1/keys`, {
+            method: "POST",
+            headers: { 'ngrok-skip-browser-warning': 'true', 'Authorization': `Bearer ${activeKey}`, 'Content-Type': 'application/json' }
+          });
+          if (res.ok) {
+            const newKey = await res.json();
+            addToast("Generated new API Proxy Key successfully!", "success");
+            await fetchApiKeys();
+            setActiveKey(newKey.api_key);
+            localStorage.setItem("kinetic_active_key", newKey.api_key);
+          } else {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || "Failed to generate API Key");
+          }
+        } catch (err) {
+          addToast(err.message || "Key generation failed", "error");
+        } finally {
+          setKeyLoading(false);
+        }
+      };
+
+      const selectActiveKey = (key) => {
+        setActiveKey(key);
+        localStorage.setItem("kinetic_active_key", key);
+        addToast("Activated API key for testing!", "success");
+      };
+
+      const copyToClipboard = (text) => {
+        navigator.clipboard.writeText(text);
+        addToast("Copied API key to clipboard!", "info");
+      };
+
+      // Fetch historical scoped analytics safely
+      const fetchAnalytics = async () => {
+        try {
+          const url = filterKey && filterKey !== "all" 
+            ? `${API_BASE}/api/v1/analytics?api_key=${encodeURIComponent(filterKey)}` 
+            : `${API_BASE}/api/v1/analytics`;
+
+          const res = await fetch(url, {
+            headers: { 'ngrok-skip-browser-warning': 'true', 'Authorization': `Bearer ${activeKey}`, 'Content-Type': 'application/json' }
+          });
+          if (res.ok) {
+            const data = await res.json();
+            setAnalytics(data);
+          }
+        } catch (err) {
+          console.warn("Failed to fetch analytics summary:", err);
+        }
+      };
+
+      // Combined polling loop checking server health and updating analytics every 5 seconds
+      useEffect(() => {
+        const init = async () => {
+          await pingHealth();
+          await fetchApiKeys();
+          await fetchAnalytics();
+        };
+        init();
+
+        const interval = setInterval(async () => {
+          const isAlive = await pingHealth();
+          if (isAlive) {
+            fetchAnalytics();
+          }
+        }, 5000);
+        
+        return () => clearInterval(interval);
+      }, [filterKey]);
+
+      const ratio = (sliderVal / 100).toFixed(2);
+      const getPrecisionLabel = (val) => {
+        if (val > 80) return "Light";
+        if (val >= 50) return "Balanced";
+        return "Aggressive";
+      };
 
       const handleSend = async () => {
         if (!prompt.trim()) return;
         setLoading(true);
-        setResult(null);
-        setShowTelemetry(false);
-        
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 60000); // 60s timeout
-        
+        setResponse("");
+        setTelemetry(null);
+        setShowRawTelemetry(false);
+
         try {
-          const res = await fetch(`${API_BASE}/v1/chat/completions`, {
-            method: 'POST',
-            signal: controller.signal,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-compress-prompt': enableCompression ? 'true' : 'false',
-              'x-compress-ratio': ratio,
-              'ngrok-skip-browser-warning': 'true'
-            },
-            body: JSON.stringify({
-              model: 'gateway-llmlingua',
-              messages: [{ role: 'user', content: prompt }],
-              stream: true
-            })
-          });
-          
-          if (!res.ok) {
-            // Try to extract the detailed error from the backend JSON body
-            let detail = `HTTP ${res.status} ${res.statusText}`;
-            try {
-              const errBody = await res.json();
-              detail = errBody.detail || errBody.error?.message || errBody.error || detail;
-            } catch (_) {}
-            throw new Error(detail);
-          }
-          
-          const telemetry = {
-            original_tokens: parseInt(res.headers.get('x-gateway-original-tokens') || '0', 10),
-            compressed_tokens: parseInt(res.headers.get('x-gateway-compressed-tokens') || '0', 10),
-            compression_ratio: parseFloat(res.headers.get('x-gateway-compression-ratio') || '1.0'),
-            dollars_saved_estimate: parseFloat(res.headers.get('x-gateway-dollars-saved') || '0'),
-            cache_hit: res.headers.get('x-gateway-cache-hit') === 'true',
-            compression_note: res.headers.get('x-gateway-compression-note') || ''
+          const reqHeaders = {
+            "Content-Type": "application/json",
+            "x-compress-prompt": enableCompression ? "true" : "false",
+            "x-compress-ratio": ratio,
+            "ngrok-skip-browser-warning": "true"
           };
 
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder("utf-8");
-          let content = "";
-          let buffer = "";
-          
-          setResult({
-            choices: [{ message: { content: "" } }],
-            gateway_telemetry: telemetry
+          if (activeKey) {
+            reqHeaders["Authorization"] = `Bearer ${activeKey}`;
+          }
+
+          const res = await fetch(`${API_BASE}/v1/chat/completions`, {
+            method: "POST",
+            headers: reqHeaders,
+            body: JSON.stringify({
+              model: "gateway-llmlingua",
+              messages: [{ role: "user", content: prompt }],
+              stream: true,
+              use_cache: useCache,
+              cache_strictness: cacheStrictness,
+              min_compression_threshold: minCompressionThreshold
+            })
           });
 
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || "";
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            const errMsg = errJson.detail || errJson.error?.message || `HTTP ${res.status} Unauthorized`;
+            if (res.status === 401) {
+              addToast("HTTP 401: Unauthorized! Generate or select an active API Key.", "error");
+            } else {
+              addToast(`Error: ${errMsg}`, "error");
+            }
+            setResponse(`[Request Rejected: ${errMsg}]`);
+            setLoading(false);
+            return;
+          }
+
+          // Extract Telemetry from HTTP headers
+          const origTok = parseInt(res.headers.get("x-gateway-original-tokens") || "0", 10);
+          const compTok = parseInt(res.headers.get("x-gateway-compressed-tokens") || "0", 10);
+          const tokSaved = parseInt(res.headers.get("x-gateway-tokens-saved") || "0", 10);
+          const dolSaved = parseFloat(res.headers.get("x-gateway-dollars-saved") || "0.0");
+          const cacheHit = res.headers.get("x-gateway-cache-hit") === "true";
+          const compRatio = parseFloat(res.headers.get("x-gateway-compression-ratio") || "1.0");
+          const note = res.headers.get("x-gateway-compression-note") || "";
+
+          setTelemetry({
+            original_tokens: origTok,
+            compressed_tokens: compTok,
+            tokens_saved: tokSaved,
+            dollars_saved_estimate: dolSaved,
+            cache_hit: cacheHit,
+            compression_ratio: compRatio,
+            compression_note: note
+          });
+
+          // Consume ReadableStream
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          let done = false;
+
+          while (!done) {
+            const { value, done: doneReading } = await reader.read();
+            done = doneReading;
+            const chunkValue = decoder.decode(value || new Uint8Array(), { stream: !done });
+            const lines = chunkValue.split("\n");
             
             for (const line of lines) {
-              if (line.trim() === "") continue;
-              if (line.startsWith('data: ')) {
+              if (line.startsWith("data: ")) {
                 const dataStr = line.slice(6).trim();
-                if (dataStr === '[DONE]') continue;
+                if (dataStr === "[DONE]" || !dataStr) continue;
                 try {
-                  const data = JSON.parse(dataStr);
-                  if (data.choices && data.choices[0].delta && data.choices[0].delta.content) {
-                    content += data.choices[0].delta.content;
-                    setResult(prev => {
-                      const newResult = { ...prev };
-                      if (newResult.choices && newResult.choices[0]) {
-                          newResult.choices[0].message.content = content;
-                      }
-                      return newResult;
-                    });
-                  } else if (data.error) {
-                    throw new Error(data.error);
+                  const parsed = JSON.parse(dataStr);
+                  if (parsed.choices && parsed.choices[0].delta && parsed.choices[0].delta.content) {
+                    setResponse(prev => prev + parsed.choices[0].delta.content);
                   }
                 } catch (e) {
-                  console.error('JSON Parse error', e, dataStr);
+                  // Ignore partial JSON chunk boundary breaks
                 }
               }
             }
           }
         } catch (err) {
-          if (err.name === 'AbortError') {
-            addToast('Request timed out after 60s. The model may still be loading — please retry.');
-          } else {
-            addToast(err.message || 'Failed to generate completion');
-          }
+          addToast(`Network error: ${err.message}`, "error");
+          setResponse("[Failed to fetch AI response from gateway server.]");
         } finally {
-          clearTimeout(timeout);
           setLoading(false);
+          fetchAnalytics();
         }
       };
 
-      return (
-        <div className="space-y-6 animate-fade-in">
-          <Card glow className="bg-surface-0">
-            <div className="flex flex-col md:flex-row gap-6 md:items-center justify-between mb-4">
-              <div>
-                <h2 className="text-lg font-semibold flex items-center gap-2">
-                  <span className="material-symbols-outlined text-accent-primary">tune</span>
-                  Console Settings
-                </h2>
-                <p className="text-sm text-text-muted mt-1">Configure prompt compression behavior</p>
-              </div>
-              
-              <div className="flex flex-col sm:flex-row gap-6 bg-surface-1 p-4 rounded-2xl border border-border">
-                <label className="flex items-center gap-3 cursor-pointer">
-                  <div className={`w-10 h-5 rounded-full p-0.5 transition-colors ${enableCompression ? 'bg-accent-primary' : 'bg-surface-3'}`}>
-                    <div className={`w-4 h-4 rounded-full bg-white transition-transform ${enableCompression ? 'translate-x-5' : 'translate-x-0'}`} />
-                  </div>
-                  <input type="checkbox" className="hidden" checked={enableCompression} onChange={e => setEnableCompression(e.target.checked)} />
-                  <span className="text-sm font-medium text-text-variant">Enable Compression</span>
-                </label>
-                
-                <div className={`flex flex-col gap-2 w-48 ${!enableCompression && 'opacity-50 pointer-events-none'}`}>
-                  <div className="flex justify-between text-xs text-text-muted">
-                    <span>Precision</span>
-                    <span className="text-accent-primary">{precisionLabel} ({ratio})</span>
-                  </div>
-                  <input 
-                    type="range" min="1" max="100" 
-                    value={compressionSlider} onChange={e => setCompressionSlider(e.target.value)} 
-                  />
-                </div>
-              </div>
-            </div>
-            
-            <div className="space-y-4">
-              <div className="relative group">
-                <textarea
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="Enter your prompt here..."
-                  className="w-full h-32 bg-surface-1 border border-border rounded-xl p-4 text-text-primary placeholder-text-muted focus:outline-none focus:border-accent-primary focus:ring-1 focus:ring-accent-primary transition-all resize-none"
-                />
-              </div>
-              <div className="flex justify-end">
-                <button
-                  onClick={handleSend}
-                  disabled={loading || !prompt.trim()}
-                  className="bg-accent-primary text-canvas px-8 py-2.5 rounded-xl font-semibold hover:bg-accent-primarydim transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                >
-                  {loading ? (
-                    <span className="material-symbols-outlined animate-spin">progress_activity</span>
-                  ) : (
-                    <span className="material-symbols-outlined">send</span>
-                  )}
-                  {loading ? 'Processing...' : 'Send Prompt'}
-                </button>
-              </div>
-            </div>
-          </Card>
+      const pctSaved = telemetry && telemetry.original_tokens > 0
+        ? Math.round(((telemetry.original_tokens - telemetry.compressed_tokens) / telemetry.original_tokens) * 100)
+        : 0;
 
-          {result && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-in">
-              <div className="lg:col-span-2 space-y-4">
-                <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider pl-2">Response</h3>
-                <Card className="bg-surface-0 min-h-[200px]">
-                  <div className="whitespace-pre-wrap text-text-primary">
-                    {result.choices?.[0]?.message?.content || 'No response content.'}
-                  </div>
-                </Card>
+      const totalPctSaved = analytics.total_original_tokens > 0
+        ? Math.round((analytics.total_tokens_saved / analytics.total_original_tokens) * 100)
+        : 0;
+
+      const maxTokensSaved = analytics.recent_activity.reduce((max, a) => Math.max(max, (a.original_tokens - a.compressed_tokens)), 1);
+
+      const formatTime = (tsStr) => {
+        try {
+          return new Date(tsStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        } catch(e) { return tsStr; }
+      };
+
+      const accent = '#5E6AD2';
+
+      return (
+        <div className="min-h-screen flex flex-col relative z-10">
+          
+          {/* TOASTS */}
+          <div className="fixed top-5 right-5 z-50 flex flex-col space-y-2 max-w-sm">
+            {toasts.map(t => (
+              <div key={t.id} className={`px-4 py-3 rounded-lg border text-sm flex items-center gap-3 transition-all ${
+                t.type === 'error' ? 'bg-red-500/10 border-red-500/20 text-red-300' :
+                t.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300' :
+                'bg-white/[0.03] border-white/[0.08] text-zinc-300'
+              }`}>
+                <span className="material-symbols-outlined text-lg shrink-0">
+                  {t.type === 'error' ? 'error' : t.type === 'success' ? 'check_circle' : 'info'}
+                </span>
+                <span className="font-medium break-all">{t.msg}</span>
               </div>
+            ))}
+          </div>
+
+          {/* HEADER */}
+          <header className="border-b border-white/[0.06] px-8 py-4 flex flex-wrap items-center justify-between gap-4 bg-[#050505]/80 sticky top-0 z-40">
+            <div className="flex items-center gap-4">
+              <span className="text-xl font-semibold tracking-tight text-white flex items-center gap-2.5">
+                <span className="material-symbols-outlined text-2xl text-zinc-400">bolt</span>
+                Kinetic Gateway
+              </span>
               
-              <div className="space-y-4">
-                <h3 className="text-sm font-semibold text-text-muted uppercase tracking-wider pl-2">Execution Receipt</h3>
-                {result.gateway_telemetry ? (
-                  <Card className="bg-surface-0 space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <SubCard>
-                        <div className="text-xs text-text-muted mb-1">Tokens Saved</div>
-                        <div className="text-xl font-bold text-accent-primary">
-                          {(((result.gateway_telemetry.original_tokens - result.gateway_telemetry.compressed_tokens) / Math.max(1, result.gateway_telemetry.original_tokens)) * 100).toFixed(1)}%
-                        </div>
-                        <div className="text-xs text-text-muted mt-1">
-                          {result.gateway_telemetry.original_tokens - result.gateway_telemetry.compressed_tokens} tokens
-                        </div>
-                      </SubCard>
-                      <SubCard>
-                        <div className="text-xs text-text-muted mb-1">Estimated Savings</div>
-                        <div className="text-xl font-bold text-green-400">
-                          ${(result.gateway_telemetry.dollars_saved_estimate || 0).toFixed(4)}
-                        </div>
-                      </SubCard>
+              {/* STATUS BADGE */}
+              <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/[0.03] border border-white/[0.06] text-[11px] font-medium">
+                <span className={`w-1.5 h-1.5 rounded-full ${
+                  status === 'connected' ? 'bg-emerald-400' :
+                  status === 'disconnected' ? 'bg-red-400' :
+                  'bg-amber-400'
+                }`} />
+                <span className="text-zinc-500 capitalize">{status}</span>
+              </div>
+            </div>
+
+            {/* NAVIGATION TABS */}
+            <nav className="flex items-center gap-1 p-0.5 rounded-lg bg-white/[0.02] border border-white/[0.06]">
+              <button 
+                onClick={() => setActiveTab('console')}
+                className={`px-4 py-1.5 rounded-md text-[13px] font-medium transition-all flex items-center gap-1.5 ${
+                  activeTab === 'console' ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <span className="material-symbols-outlined text-base">terminal</span>
+                Console
+              </button>
+              <button 
+                onClick={() => setActiveTab('analytics')}
+                className={`px-4 py-1.5 rounded-md text-[13px] font-medium transition-all flex items-center gap-1.5 ${
+                  activeTab === 'analytics' ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <span className="material-symbols-outlined text-base">bar_chart</span>
+                Analytics
+              </button>
+              <button 
+                onClick={() => { setActiveTab('keys'); fetchApiKeys(); }}
+                className={`px-4 py-1.5 rounded-md text-[13px] font-medium transition-all flex items-center gap-1.5 ${
+                  activeTab === 'keys' ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <span className="material-symbols-outlined text-base">vpn_key</span>
+                Keys & ROI
+              </button>
+            </nav>
+
+            {/* ACTIVE KEY INDICATOR */}
+            <div className="flex items-center gap-3 text-xs">
+              <div onClick={() => setActiveTab('keys')} className="cursor-pointer px-2.5 py-1.5 rounded-md bg-white/[0.02] border border-white/[0.06] hover:border-white/[0.12] transition-all flex items-center gap-2">
+                <span className="material-symbols-outlined text-xs text-zinc-500">key</span>
+                <span className="font-mono text-zinc-500 text-[11px]">
+                  {activeKey ? `${activeKey.slice(0, 15)}...` : "No Active Key"}
+                </span>
+              </div>
+              <span className="material-symbols-outlined text-xl text-zinc-600 hover:text-zinc-400 transition-colors cursor-pointer">sensors</span>
+            </div>
+          </header>
+
+          {/* MAIN CONTENT AREA */}
+          <main className="flex-grow max-w-6xl w-full mx-auto px-6 py-10">
+            
+            {/* TAB 1: CONSOLE */}
+            {activeTab === "console" && (
+              <div className="space-y-6">
+                
+                {/* AUTH WARNING BANNER IF NO KEY */}
+                {!activeKey && (
+                  <div className="bg-amber-500/[0.06] border border-amber-500/20 rounded-lg p-4 flex items-center justify-between text-amber-200/80">
+                    <div className="flex items-center gap-3">
+                      <span className="material-symbols-outlined text-xl text-amber-400/70">warning</span>
+                      <span className="text-[13px]">Requests to <code className="font-mono text-amber-300/80">/v1/chat/completions</code> require an API Key in the Bearer header.</span>
                     </div>
-                    
-                    <div className="space-y-2 text-sm border-t border-border pt-4">
-                      <div className="flex justify-between">
-                        <span className="text-text-muted">Original Tokens</span>
-                        <span>{result.gateway_telemetry.original_tokens}</span>
+                    <button 
+                      onClick={() => setActiveTab('keys')} 
+                      className="px-3 py-1.5 rounded-md bg-white/[0.06] border border-white/[0.08] text-white text-xs font-medium hover:bg-white/[0.10] transition-all shrink-0"
+                    >
+                      Generate Key
+                    </button>
+                  </div>
+                )}
+
+                {/* SETTINGS CARD */}
+                <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                    <div>
+                      <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
+                        <span className="material-symbols-outlined text-base text-zinc-500">tune</span>
+                        Gateway Controls
+                      </h3>
+                      <p className="text-xs text-zinc-500 mt-1">
+                        Bearer: <span className="font-mono text-zinc-400">{activeKey ? activeKey.slice(0, 20) + '...' : 'NONE'}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-start gap-8">
+                      <div className="flex flex-col gap-4">
+                        {/* COMPRESSION TOGGLE */}
+                        <label className="flex items-center gap-3 cursor-pointer">
+                          <span className="text-xs font-medium text-zinc-400">Compress Prompt</span>
+                          <div 
+                            onClick={() => setEnableCompression(!enableCompression)}
+                            className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-200 ${enableCompression ? 'bg-zinc-400' : 'bg-white/[0.08]'}`}
+                          >
+                            <div className={`w-4 h-4 rounded-full bg-[#050505] transition-transform ${enableCompression ? 'translate-x-4' : 'translate-x-0'}`} />
+                          </div>
+                        </label>
+
+                        {/* COMPRESSION SLIDER */}
+                        <div className="w-44 space-y-1">
+                          <div className="flex justify-between text-[11px] font-medium">
+                            <span className="text-zinc-500">Precision: <span className="text-zinc-300">{getPrecisionLabel(sliderVal)}</span></span>
+                            <span className="text-zinc-500">{ratio}x</span>
+                          </div>
+                          <input 
+                            type="range" 
+                            min="5" 
+                            max="100" 
+                            value={sliderVal} 
+                            disabled={!enableCompression}
+                            onChange={(e) => setSliderVal(parseInt(e.target.value))}
+                            className={!enableCompression ? "opacity-30 cursor-not-allowed" : ""}
+                          />
+                        </div>
+
+                        {/* BYPASS THRESHOLD SLIDER */}
+                        <div className="w-44 space-y-1">
+                          <div className="flex justify-between text-[11px] font-medium">
+                            <span className="text-zinc-500">Bypass:</span>
+                            <span className="text-zinc-400">{minCompressionThreshold} tok</span>
+                          </div>
+                          <input 
+                            type="range" min="100" max="1000" step="50"
+                            value={minCompressionThreshold} disabled={!enableCompression}
+                            onChange={(e) => setMinCompressionThreshold(parseInt(e.target.value))}
+                            className={!enableCompression ? "opacity-30 cursor-not-allowed" : ""}
+                          />
+                        </div>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-text-muted">Compressed Tokens</span>
-                        <span>{result.gateway_telemetry.compressed_tokens}</span>
+
+                      <div className="flex flex-col gap-4 border-l border-white/[0.06] pl-8">
+                        {/* CACHE TOGGLE */}
+                        <label className="flex items-center gap-3 cursor-pointer">
+                          <span className="text-xs font-medium text-zinc-400">Semantic Cache</span>
+                          <div 
+                            onClick={() => setUseCache(!useCache)}
+                            className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-200 ${useCache ? 'bg-zinc-400' : 'bg-white/[0.08]'}`}
+                          >
+                            <div className={`w-4 h-4 rounded-full bg-[#050505] transition-transform ${useCache ? 'translate-x-4' : 'translate-x-0'}`} />
+                          </div>
+                        </label>
+                        
+                        {/* CACHE STRICTNESS SLIDER */}
+                        <div className="w-44 space-y-1">
+                          <div className="flex justify-between text-[11px] font-medium">
+                            <span className="text-zinc-500">Strictness:</span>
+                            <span className="text-zinc-400">{cacheStrictness.toFixed(2)} ({Math.round(cacheStrictness * 100)}%)</span>
+                          </div>
+                          <input 
+                            type="range" min="0.75" max="0.99" step="0.01"
+                            value={cacheStrictness} disabled={!useCache}
+                            onChange={(e) => setCacheStrictness(parseFloat(e.target.value))}
+                            className={!useCache ? "opacity-30 cursor-not-allowed" : ""}
+                          />
+                        </div>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-text-muted">Ratio</span>
-                        <span>{result.gateway_telemetry.compression_ratio?.toFixed(2)}x</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* PROMPT INPUT AREA */}
+                <div className="space-y-3">
+                  <textarea
+                    rows="5"
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    placeholder="Enter your prompt here..."
+                    className="w-full bg-white/[0.02] border border-white/[0.08] rounded-xl p-5 text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-white/[0.15] transition-colors duration-200 resize-y font-mono text-sm leading-relaxed"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      onClick={handleSend}
+                      disabled={loading || !prompt.trim()}
+                      className="px-6 py-2.5 rounded-full bg-white/[0.08] border border-white/[0.08] text-white text-sm font-medium hover:bg-white/[0.14] active:scale-[0.98] transition-all disabled:opacity-40 disabled:pointer-events-none flex items-center gap-2"
+                    >
+                      {loading && <span className="material-symbols-outlined animate-spin text-base">progress_activity</span>}
+                      {loading ? "Streaming..." : "Send via Gateway"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* AI RESPONSE DISPLAY */}
+                {(response || loading) && (
+                  <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6 space-y-4">
+                    <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+                      <span className="text-xs font-semibold uppercase tracking-widest text-zinc-500 flex items-center gap-2">
+                        <span className="material-symbols-outlined text-base">smart_toy</span>
+                        Response
+                      </span>
+                      {loading && <span className="text-[11px] text-zinc-500 animate-pulse">Streaming SSE tokens...</span>}
+                    </div>
+                    <div className="whitespace-pre-wrap font-sans leading-relaxed text-sm text-zinc-300">
+                      {response || <span className="text-zinc-600 italic">Waiting for tokens...</span>}
+                    </div>
+                  </div>
+                )}
+
+                {/* EXECUTION RECEIPT */}
+                {telemetry && (
+                  <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6 space-y-5">
+                    <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+                      <div>
+                        <h4 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
+                          <span className="material-symbols-outlined text-base text-zinc-500">receipt_long</span>
+                          Execution Receipt
+                        </h4>
+                        <p className="text-[11px] text-zinc-600 mt-0.5">{telemetry.compression_note}</p>
                       </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-text-muted">Cache Hit</span>
-                        {result.gateway_telemetry.cache_hit ? (
-                          <span className="material-symbols-outlined text-green-500 text-base">check_circle</span>
+                      <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/[0.03] border border-white/[0.06] text-[11px] font-medium">
+                        <span className="text-zinc-500">Cache:</span>
+                        {telemetry.cache_hit ? (
+                          <span className="text-emerald-400 flex items-center gap-1"><span className="material-symbols-outlined text-xs">check_circle</span>HIT</span>
                         ) : (
-                          <span className="material-symbols-outlined text-red-500 text-base">cancel</span>
+                          <span className="text-zinc-500 flex items-center gap-1"><span className="material-symbols-outlined text-xs">radio_button_unchecked</span>MISS</span>
                         )}
                       </div>
                     </div>
-                    
-                    <div className="border-t border-border pt-4">
+
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <div className="bg-white/[0.02] border border-white/[0.06] p-4 rounded-lg">
+                        <span className="text-[11px] text-zinc-500">Original Tokens</span>
+                        <p className="text-xl font-semibold text-zinc-200 mt-1">{telemetry.original_tokens}</p>
+                      </div>
+                      <div className="bg-white/[0.02] border border-white/[0.06] p-4 rounded-lg">
+                        <span className="text-[11px] text-zinc-500">Compressed</span>
+                        <p className="text-xl font-semibold text-white mt-1">{telemetry.compressed_tokens}</p>
+                      </div>
+                      <div className="bg-white/[0.02] border border-white/[0.06] p-4 rounded-lg">
+                        <span className="text-[11px] text-zinc-500">Tokens Saved</span>
+                        <p className="text-xl font-semibold text-emerald-400 mt-1">{telemetry.tokens_saved} <span className="text-xs font-normal text-zinc-500">({pctSaved}%)</span></p>
+                      </div>
+                      <div className="bg-white/[0.02] border border-white/[0.06] p-4 rounded-lg">
+                        <span className="text-[11px] text-zinc-500">Dollars Saved</span>
+                        <p className="text-xl font-semibold text-white mt-1">${telemetry.dollars_saved_estimate.toFixed(4)}</p>
+                      </div>
+                    </div>
+
+                    <div className="pt-1">
                       <button 
-                        onClick={() => setShowTelemetry(!showTelemetry)}
-                        className="text-xs text-accent-primary hover:underline flex items-center gap-1 w-full justify-center"
+                        onClick={() => setShowRawTelemetry(!showRawTelemetry)}
+                        className="text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors flex items-center gap-1"
                       >
-                        {showTelemetry ? 'Hide Raw Telemetry' : 'View Raw Telemetry'}
-                        <span className="material-symbols-outlined text-[16px]">{showTelemetry ? 'expand_less' : 'expand_more'}</span>
+                        <span className="material-symbols-outlined text-xs">{showRawTelemetry ? "expand_less" : "expand_more"}</span>
+                        {showRawTelemetry ? "Hide Telemetry" : "View Telemetry"}
                       </button>
-                      
-                      {showTelemetry && (
-                        <pre className="mt-4 p-3 bg-canvas border border-border rounded-lg text-xs text-text-variant overflow-x-auto">
-                          {JSON.stringify(result.gateway_telemetry, null, 2)}
+                      {showRawTelemetry && (
+                        <pre className="mt-2 p-4 bg-white/[0.02] rounded-lg border border-white/[0.06] text-[11px] font-mono text-zinc-500 overflow-x-auto">
+                          {JSON.stringify(telemetry, null, 2)}
                         </pre>
                       )}
                     </div>
-                  </Card>
-                ) : (
-                  <Card className="bg-surface-0 flex items-center justify-center min-h-[200px] text-text-muted text-sm">
-                    No telemetry data available.
-                  </Card>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      );
-    };
-
-    const AnalyticsTab = ({ data }) => {
-      const stats = data || {};
-      const tokensSavedRatio = stats.total_original_tokens ? (stats.total_tokens_saved / stats.total_original_tokens) * 100 : 0;
-      const recent = useMemo(() => [...(stats.recent_activity || [])].reverse(), [stats.recent_activity]);
-      
-      const maxTokensSaved = useMemo(() => {
-        if (!recent.length) return 1;
-        return Math.max(...recent.map(r => r.original_tokens - r.compressed_tokens), 1);
-      }, [recent]);
-
-      return (
-        <div className="space-y-8 animate-fade-in">
-          <header>
-            <h1 className="text-4xl font-semibold tracking-tight" style={{letterSpacing: '-0.04em'}}>Metrics Hub</h1>
-            <p className="text-text-muted mt-2">Monitor your gateway performance, token efficiency, and active optimizations in real-time.</p>
-          </header>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-4 space-y-6">
-            <Card glow className="bg-surface-0">
-              <h2 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-4 flex items-center gap-2">
-                <span className="material-symbols-outlined text-accent-primary text-base">payments</span>
-                Estimated Savings
-              </h2>
-              <div className="text-4xl font-bold text-accent-primary">
-                ${(stats.total_dollars_saved || 0).toFixed(4)}
-              </div>
-              <p className="text-sm text-text-muted mt-2">Total cost reduced by compression</p>
-            </Card>
-
-            <Card className="bg-surface-0">
-               <h2 className="text-sm font-semibold text-text-muted uppercase tracking-wider mb-4 flex items-center gap-2">
-                <span className="material-symbols-outlined text-accent-primary text-base">compress</span>
-                Tokens Saved
-              </h2>
-              <div className="flex items-baseline gap-3">
-                <span className="text-3xl font-bold text-text-primary">{tokensSavedRatio.toFixed(1)}%</span>
-                <span className="text-sm text-text-muted">{stats.total_tokens_saved || 0} / {stats.total_original_tokens || 0} absolute</span>
-              </div>
-            </Card>
-            
-            <div className="grid grid-cols-2 gap-4">
-              <SubCard>
-                <div className="flex items-center gap-2 text-text-muted mb-2">
-                  <span className="material-symbols-outlined text-base">data_usage</span>
-                  <span className="text-xs font-medium uppercase">Requests</span>
-                </div>
-                <div className="text-2xl font-semibold text-text-primary">{stats.total_requests || 0}</div>
-              </SubCard>
-              <SubCard>
-                <div className="flex items-center gap-2 text-text-muted mb-2">
-                  <span className="material-symbols-outlined text-base">speed</span>
-                  <span className="text-xs font-medium uppercase">Cache Hit</span>
-                </div>
-                <div className="text-2xl font-semibold text-text-primary">
-                  {(stats.cache_hit_rate || 0).toFixed(1)}%
-                </div>
-              </SubCard>
-            </div>
-          </div>
-
-          <div className="lg:col-span-8">
-            <Card className="bg-surface-0 h-full min-h-[400px] flex flex-col">
-              <div className="flex justify-between items-center mb-8">
-                <h2 className="text-lg font-semibold flex items-center gap-2">
-                  <span className="material-symbols-outlined text-accent-primary">monitoring</span>
-                  Historical Token Savings
-                </h2>
-                <div className="flex gap-1 bg-surface-1 p-1 rounded-lg border border-border text-xs font-medium">
-                  <button className="px-3 py-1 rounded text-text-muted hover:text-text-primary">7D</button>
-                  <button className="px-3 py-1 rounded bg-surface-3 text-text-primary shadow-sm">30D</button>
-                  <button className="px-3 py-1 rounded text-text-muted hover:text-text-primary">All</button>
-                </div>
-              </div>
-
-              <div className="flex-grow flex items-end gap-2 p-4 border-b border-l border-border relative h-64">
-                {recent.length > 0 ? (
-                  recent.map((item, i) => {
-                    const saved = item.original_tokens - item.compressed_tokens;
-                    const heightPct = Math.max((saved / maxTokensSaved) * 100, 2);
-                    const isMax = saved === maxTokensSaved;
-                    
-                    return (
-                      <div key={i} className="flex-1 flex flex-col justify-end h-full group relative">
-                        <div 
-                          className={`w-full rounded-t-sm transition-all duration-300 ${isMax ? 'bg-accent-primarydim' : 'bg-surface-4 hover:bg-accent-primary/50'}`}
-                          style={{ height: `${heightPct}%` }}
-                        ></div>
-                        <div className="opacity-0 group-hover:opacity-100 absolute -top-12 left-1/2 -translate-x-1/2 bg-surface-2 border border-border text-xs px-2 py-1 rounded shadow-lg whitespace-nowrap pointer-events-none z-10 transition-opacity">
-                          {saved} tokens saved
-                        </div>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div className="absolute inset-0 flex items-center justify-center text-text-muted text-sm">
-                    No recent activity data.
                   </div>
                 )}
               </div>
-              <div className="flex justify-between text-xs text-text-muted mt-2 px-4">
-                <span>Older</span>
-                <span>Newer</span>
+            )}
+
+            {/* TAB 2: ANALYTICS */}
+            {activeTab === "analytics" && (
+              <div className="space-y-6">
+                
+                {/* FILTER HERO */}
+                <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-5 flex flex-col md:flex-row items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="material-symbols-outlined text-2xl text-zinc-500">filter_alt</span>
+                    <div>
+                      <h3 className="text-sm font-semibold text-zinc-200">Analytics Scope</h3>
+                      <p className="text-[11px] text-zinc-600">Historical usage logs from SQLite.</p>
+                    </div>
+                  </div>
+                  
+                  <div className="flex items-center gap-3">
+                    <span className="text-[11px] font-medium text-zinc-500">Filter:</span>
+                    <select 
+                      value={filterKey} 
+                      onChange={(e) => setFilterKey(e.target.value)}
+                      className="bg-white/[0.03] border border-white/[0.08] rounded-md px-3 py-1.5 text-xs font-mono text-zinc-300 focus:outline-none"
+                    >
+                      <option value="all">All Usage Logs</option>
+                      {apiKeys.map(k => (
+                        <option key={k.api_key} value={k.api_key}>
+                          {k.api_key.slice(0, 20)}... {k.api_key === activeKey ? "(Active)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  {/* LEFT COLUMN: METRICS */}
+                  <div className="space-y-4">
+                    
+                    <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6">
+                      <span className="text-[11px] text-zinc-500 uppercase font-medium tracking-wider">Dollar Savings</span>
+                      <h2 className="text-4xl font-bold text-white mt-2 tracking-tight">
+                        ${analytics.total_dollars_saved.toFixed(4)}
+                      </h2>
+                      <p className="text-[11px] text-zinc-600 mt-1">model-aware dynamic pricing</p>
+                    </div>
+
+                    <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6">
+                      <span className="text-[11px] text-zinc-500 uppercase font-medium tracking-wider">Tokens Saved</span>
+                      <div className="flex items-baseline gap-3 mt-2">
+                        <h3 className="text-3xl font-bold text-emerald-400">{totalPctSaved}%</h3>
+                        <span className="text-sm font-medium text-zinc-500">{analytics.total_tokens_saved.toLocaleString()} tok</span>
+                      </div>
+                      <div className="w-full bg-white/[0.06] rounded-full h-1 mt-3 overflow-hidden">
+                        <div className="bg-zinc-400 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, totalPctSaved)}%` }} />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-5">
+                        <span className="material-symbols-outlined text-2xl text-zinc-500 mb-2">data_usage</span>
+                        <div>
+                          <span className="text-[11px] text-zinc-500">Requests</span>
+                          <p className="text-xl font-semibold text-zinc-200 mt-0.5">{analytics.total_requests}</p>
+                        </div>
+                      </div>
+                      <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-5">
+                        <span className="material-symbols-outlined text-2xl text-emerald-400/60 mb-2">speed</span>
+                        <div>
+                          <span className="text-[11px] text-zinc-500">Cache Rate</span>
+                          <p className="text-xl font-semibold text-zinc-200 mt-0.5">{Math.round(analytics.cache_hit_rate * 100)}%</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* RIGHT COLUMN: HISTORICAL CHART */}
+                  <div className="lg:col-span-2 bg-white/[0.02] border border-white/[0.08] rounded-xl p-6 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between border-b border-white/[0.06] pb-5">
+                        <div>
+                          <h3 className="text-sm font-semibold text-zinc-200">Token Savings</h3>
+                          <p className="text-[11px] text-zinc-600 mt-0.5">Trajectory across recent requests.</p>
+                        </div>
+
+                        {/* TIME FILTER PILLS */}
+                        <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-white/[0.02] border border-white/[0.06] text-[11px] font-medium">
+                          {["7D", "30D", "All"].map(filter => (
+                            <button
+                              key={filter}
+                              onClick={() => setTimeFilter(filter)}
+                              className={`px-3 py-1 rounded-md transition-all ${timeFilter === filter ? 'bg-white/[0.08] text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+                            >
+                              {filter}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* CSS BAR CHART */}
+                      <div className="h-64 mt-6 flex items-end justify-between gap-1.5 px-1 pb-4 border-b border-white/[0.04]">
+                        {analytics.recent_activity.length === 0 ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center text-zinc-600 italic text-sm space-y-2">
+                            <span className="material-symbols-outlined text-3xl opacity-30">query_stats</span>
+                            <span>No activity logged yet.</span>
+                          </div>
+                        ) : (
+                          analytics.recent_activity.map((item, idx) => {
+                            const saved = Math.max(0, item.original_tokens - item.compressed_tokens);
+                            const heightPct = Math.max(8, Math.round((saved / maxTokensSaved) * 100));
+                            const isMax = saved === maxTokensSaved && saved > 0;
+                            
+                            return (
+                              <div key={idx} className="flex-1 flex flex-col items-center gap-2 group relative h-full justify-end">
+                                {/* TOOLTIP */}
+                                <div className="absolute -top-10 bg-[#111] px-2 py-1 rounded border border-white/[0.08] text-[10px] text-zinc-300 font-mono opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-30">
+                                  <div>{saved} tok saved ({Math.round(item.compression_ratio * 100)}%)</div>
+                                  <div className="text-zinc-600 text-[9px]">{item.api_key ? item.api_key.slice(0, 16) + '...' : 'anon'}</div>
+                                </div>
+
+                                <div 
+                                  style={{ height: `${heightPct}%` }}
+                                  className={`w-full rounded-sm transition-all duration-300 group-hover:opacity-80 ${
+                                    isMax ? 'bg-white/30' : item.cache_hit ? 'bg-emerald-500/40' : 'bg-white/[0.08]'
+                                  }`}
+                                />
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-zinc-600 pt-3">
+                      <span>Last 30 requests</span>
+                      <div className="flex items-center gap-5">
+                        <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-white/30" /> Peak</span>
+                        <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/40" /> Cache</span>
+                        <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-white/[0.08]" /> Standard</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* HISTORICAL REQUEST LOGS TABLE */}
+                <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6">
+                  <h3 className="text-sm font-semibold text-zinc-200 mb-4 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-base text-zinc-500">history</span>
+                    Request History
+                  </h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="text-[11px] text-zinc-500 uppercase font-medium border-b border-white/[0.06]">
+                        <tr>
+                          <th className="p-3 font-medium">Time</th>
+                          <th className="p-3 font-medium">API Key</th>
+                          <th className="p-3 font-medium">Tokens</th>
+                          <th className="p-3 font-medium">Saved</th>
+                          <th className="p-3 font-medium">Cost</th>
+                          <th className="p-3 font-medium">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.04] font-mono text-xs">
+                        {analytics.recent_activity.length === 0 ? (
+                          <tr>
+                            <td colSpan="6" className="p-6 text-center text-zinc-600 italic font-sans">No logs available.</td>
+                          </tr>
+                        ) : (
+                          analytics.recent_activity.slice(0).reverse().map((row, idx) => {
+                            const saved = row.original_tokens - row.compressed_tokens;
+                            const pct = row.original_tokens > 0 ? Math.round((saved / row.original_tokens) * 100) : 0;
+                            return (
+                              <tr key={idx} className="hover:bg-white/[0.02] transition-colors">
+                                <td className="p-3 font-sans text-zinc-500">{formatTime(row.timestamp)}</td>
+                                <td className="p-3 text-zinc-400">{row.api_key ? row.api_key.slice(0, 18) + '...' : 'anonymous'}</td>
+                                <td className="p-3 text-zinc-400">{row.original_tokens} ΓåÆ <span className="text-emerald-400">{row.compressed_tokens}</span></td>
+                                <td className="p-3 text-emerald-400">{pct}%</td>
+                                <td className="p-3 text-zinc-400">${(row.cost_saved_usd || row.dollars_saved || 0).toFixed(6)}</td>
+                                <td className="p-3 font-sans">
+                                  {row.cache_hit ? (
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">CACHE HIT</span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-white/[0.04] text-zinc-500 border border-white/[0.06]">COMPRESSED</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
-            </Card>
-          </div>
-          </div>
+            )}
+
+            {/* TAB 3: KEYS & ROI */}
+            {activeTab === "keys" && (
+              <div className="space-y-6">
+
+                {/* ROI COUNTER CARDS */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-5">
+                    <div className="flex items-center gap-2 mb-3">
+                      <span className="material-symbols-outlined text-base text-zinc-500">savings</span>
+                      <span className="text-[11px] text-zinc-500 uppercase font-medium tracking-wider">Total $ Saved</span>
+                    </div>
+                    <h2 className="text-3xl font-bold text-white tracking-tight">
+                      ${analytics.total_dollars_saved.toFixed(4)}
+                    </h2>
+                    <p className="text-[11px] text-zinc-600 mt-1">Dynamic model-aware pricing</p>
+                  </div>
+                  <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-5">
+                    <div className="flex items-center gap-2 mb-3">
+                      <span className="material-symbols-outlined text-base text-zinc-500">compress</span>
+                      <span className="text-[11px] text-zinc-500 uppercase font-medium tracking-wider">Tokens Compressed</span>
+                    </div>
+                    <h2 className="text-3xl font-bold text-emerald-400 tracking-tight">
+                      {analytics.total_tokens_saved.toLocaleString()}
+                    </h2>
+                    <p className="text-[11px] text-zinc-600 mt-1">total tokens removed by LLMLingua-2</p>
+                  </div>
+                  <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-5">
+                    <div className="flex items-center gap-2 mb-3">
+                      <span className="material-symbols-outlined text-base text-emerald-400/60">speed</span>
+                      <span className="text-[11px] text-zinc-500 uppercase font-medium tracking-wider">Cache Hit Rate</span>
+                    </div>
+                    <h2 className="text-3xl font-bold text-white tracking-tight">
+                      {Math.round(analytics.cache_hit_rate * 100)}%
+                    </h2>
+                    <p className="text-[11px] text-zinc-600 mt-1">{analytics.total_requests} total requests</p>
+                  </div>
+                </div>
+                
+                {/* BANNER CARD */}
+                <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                  <div className="max-w-2xl">
+                    <h2 className="text-lg font-semibold text-white flex items-center gap-2.5">
+                      <span className="material-symbols-outlined text-xl text-zinc-400">vpn_key_alert</span>
+                      API Key Management
+                    </h2>
+                    <p className="text-xs text-zinc-500 mt-2 leading-relaxed">
+                      Proxy keys (<code className="text-zinc-300">sk-kinetic-...</code>) are required in the <code className="bg-white/[0.04] px-1.5 py-0.5 rounded text-[11px] border border-white/[0.06]">Authorization: Bearer</code> header.
+                    </p>
+                  </div>
+                  
+                  <button 
+                    onClick={handleGenerateKey}
+                    disabled={keyLoading}
+                    className="px-5 py-2.5 rounded-full bg-white/[0.08] border border-white/[0.08] text-white text-sm font-medium hover:bg-white/[0.14] active:scale-[0.98] transition-all flex items-center gap-2 shrink-0 disabled:opacity-40"
+                  >
+                    {keyLoading ? <span className="material-symbols-outlined animate-spin text-base">progress_activity</span> : <span className="material-symbols-outlined text-base">add_circle</span>}
+                    {keyLoading ? "Generating..." : "Generate Key"}
+                  </button>
+                </div>
+
+                {/* KEYS TABLE */}
+                <div className="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-4 mb-5">
+                    <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
+                      <span className="material-symbols-outlined text-base text-zinc-500">key_visualizer</span>
+                      Registered Keys ({apiKeys.length})
+                    </h3>
+                    <button onClick={fetchApiKeys} className="text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors flex items-center gap-1">
+                      <span className="material-symbols-outlined text-xs">refresh</span> Refresh
+                    </button>
+                  </div>
+
+                  {apiKeys.length === 0 ? (
+                    <div className="p-10 text-center border border-dashed border-white/[0.06] rounded-lg space-y-3">
+                      <span className="material-symbols-outlined text-4xl text-zinc-700">no_encryption</span>
+                      <p className="text-zinc-600 text-xs max-w-sm mx-auto">
+                        No API keys generated yet. Click <strong className="text-zinc-400">Generate Key</strong> above.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {apiKeys.map(k => {
+                        const isSelected = activeKey === k.api_key;
+                        return (
+                          <div 
+                            key={k.api_key} 
+                            className={`p-4 rounded-lg border transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
+                              isSelected ? 'bg-white/[0.04] border-white/[0.12]' : 'bg-white/[0.01] border-white/[0.06] hover:border-white/[0.10]'
+                            }`}
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-center gap-3">
+                                <span className="font-mono text-sm text-zinc-300 break-all">{k.api_key}</span>
+                                <button 
+                                  onClick={() => copyToClipboard(k.api_key)}
+                                  className="text-zinc-600 hover:text-zinc-300 p-0.5 rounded transition-colors flex items-center"
+                                  title="Copy Key"
+                                >
+                                  <span className="material-symbols-outlined text-sm">content_copy</span>
+                                </button>
+                                {isSelected && (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-medium text-zinc-300 bg-white/[0.06] border border-white/[0.08]">
+                                    Active
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-4 text-[11px] text-zinc-600">
+                                <span>Created: {new Date(k.created_at).toLocaleString()}</span>
+                                <span className="flex items-center gap-1 text-emerald-500/70">
+                                  <span className="w-1 h-1 rounded-full bg-emerald-500/70" /> Active
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-3">
+                              <button 
+                                onClick={() => selectActiveKey(k.api_key)}
+                                disabled={isSelected}
+                                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                                  isSelected ? 'bg-white/[0.04] text-zinc-600 cursor-default' : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12] hover:text-white'
+                                }`}
+                              >
+                                {isSelected ? "Selected" : "Select"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+          </main>
+
+          {/* FOOTER */}
+          <footer className="border-t border-white/[0.04] px-8 py-5 mt-auto text-zinc-600 text-[11px] flex flex-col md:flex-row items-center justify-between gap-4">
+            <p>┬⌐ 2025 Kinetic Gateway</p>
+            <div className="flex items-center gap-6">
+              <a href="#" className="hover:text-zinc-400 transition-colors">Privacy</a>
+              <a href="#" className="hover:text-zinc-400 transition-colors">Terms</a>
+              <a href="/docs" className="hover:text-zinc-400 transition-colors flex items-center gap-1">
+                API Docs <span className="material-symbols-outlined text-[11px]">open_in_new</span>
+              </a>
+            </div>
+          </footer>
         </div>
       );
-    };
+    }
 
-    const App = () => {
-      const [activeTab, setActiveTab] = useState('Console');
-      const [status, setStatus] = useState('connecting'); // connecting, connected, disconnected
-      const [analyticsData, setAnalyticsData] = useState(null);
-      const [toasts, setToasts] = useState([]);
-
-      const addToast = (message, type = 'error') => {
-        const id = Date.now();
-        setToasts(prev => [...prev, { id, message, type }]);
-      };
-      
-      const removeToast = (id) => {
-        setToasts(prev => prev.filter(t => t.id !== id));
-      };
-
-      const fetchAnalytics = async () => {
-        try {
-          const res = await fetch(`${API_BASE}/v1/analytics/summary`, {
-            headers: {
-              'ngrok-skip-browser-warning': 'true'
-            }
-          });
-          if (!res.ok) throw new Error('Failed to fetch analytics');
-          const data = await res.json();
-          setAnalyticsData(data);
-          setStatus(prev => {
-            if (prev === 'disconnected') {
-              addToast('Reconnected to Gateway Backend', 'success');
-            }
-            return 'connected';
-          });
-        } catch (err) {
-          console.error(err);
-          setStatus(prev => {
-            if (prev !== 'disconnected') {
-              addToast('Lost connection to Gateway Backend', 'error');
-            }
-            return 'disconnected';
-          });
-        }
-      };
-
-      useEffect(() => {
-        fetchAnalytics();
-        const interval = setInterval(fetchAnalytics, 5000);
-        return () => clearInterval(interval);
-      }, []);
-
-      return (
-        <>
-          <Header status={status} activeTab={activeTab} setActiveTab={setActiveTab} />
-          
-          <main className="flex-grow max-w-6xl mx-auto w-full px-6 py-8">
-            {activeTab === 'Console' && <ConsoleTab addToast={addToast} />}
-            {activeTab === 'Analytics' && <AnalyticsTab data={analyticsData} />}
-          </main>
-          
-          <Footer />
-
-          <div className="fixed top-20 right-6 z-50 flex flex-col gap-2">
-            {toasts.map(toast => (
-              <Toast key={toast.id} message={toast.message} type={toast.type} onClose={() => removeToast(toast.id)} />
-            ))}
-          </div>
-        </>
-      );
-    };
-
-    const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<App />);
+    ReactDOM.render(<App />, document.getElementById("root"));
   </script>
 </body>
 </html>
