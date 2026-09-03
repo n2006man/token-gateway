@@ -100,6 +100,9 @@ def estimate_token_count(text: str) -> int:
 async def _save_to_edge_cache(prompt: str, response_text: str) -> None:
     """Asynchronously forwards a completed LLM reply to the Local Compute Node for Qdrant embedding storage."""
     compute_url = os.getenv("COMPUTE_NODE_URL", "").strip().rstrip("/")
+    if compute_url in ("http://localhost:8001", "http://127.0.0.1:8001"):
+        compute_url = ""
+        
     if not response_text:
         return
 
@@ -175,6 +178,10 @@ async def _run_pipeline(
 ) -> dict | JSONResponse:
     original_tokens = estimate_token_count(prompt)
     compute_url = os.getenv("COMPUTE_NODE_URL", "").strip().rstrip("/")
+    
+    # Never attempt an HTTP loopback to 8001; force in-process local execution
+    if compute_url in ("http://localhost:8001", "http://127.0.0.1:8001"):
+        compute_url = ""
 
     # ===== IN-PROCESS LOCAL COMPUTATION =====
     if not compute_url:
