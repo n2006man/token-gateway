@@ -11,7 +11,7 @@ Usage:
 import time
 import sys
 
-MODEL_NAME = "microsoft/llmlingua-2-bert-base-multilingual-cased-meetingbank"
+MODEL_NAME = "microsoft/llmlingua-2-xlm-roberta-large-meetingbank"
 
 
 def main():
@@ -44,7 +44,7 @@ def main():
         )
 
     elapsed = time.time() - start
-    print(f"  ✓ Model loaded in {elapsed:.1f}s")
+    print(f"  [OK] Model loaded in {elapsed:.1f}s")
     print()
 
     # Quick sanity check
@@ -54,7 +54,7 @@ def main():
         rate=0.5,
         force_tokens=["\n", ".", "?", "!"],
     )
-    print(f"  ✓ Compressed: \"{result['compressed_prompt']}\"")
+    print(f"  [OK] Compressed: \"{result['compressed_prompt']}\"")
     print()
 
     print("=" * 64)
@@ -72,5 +72,5 @@ if __name__ == "__main__":
         print("\n  Aborted by user.")
         sys.exit(1)
     except Exception as exc:
-        print(f"\n  ✗ Failed: {exc}", file=sys.stderr)
+        print(f"\n  [ERROR] Failed: {exc}", file=sys.stderr)
         sys.exit(1)

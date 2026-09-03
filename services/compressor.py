@@ -51,9 +51,16 @@ def _get_compressor():
         import torch
         from llmlingua import PromptCompressor
 
+        device = "cuda" if (hasattr(torch, "cuda") and torch.cuda.is_available()) else "cpu"
+        if device == "cuda":
+            logger.info("Using GPU Acceleration. Active Device: %s", torch.cuda.get_device_name(0))
+        else:
+            logger.info("Using CPU Compute. CUDA not available.")
+
         logger.info("Loading LLMLingua model: %s …", _MODEL_NAME)
         _compressor_instance = PromptCompressor(
             model_name=_MODEL_NAME,
+            device_map=device,
             use_llmlingua2=True,
         )
         logger.info("LLMLingua model loaded successfully: %s", _MODEL_NAME)
@@ -65,6 +72,7 @@ def _get_compressor():
 
             _compressor_instance = PromptCompressor(
                 model_name=_MODEL_NAME,
+                device_map="cpu",  # Fallback gracefully
                 use_llmlingua2=True,
             )
             logger.info("LLMLingua model loaded (fallback API): %s", _MODEL_NAME)
@@ -113,7 +121,7 @@ class Compressor:
 
     COST_PER_1K_INPUT_TOKENS = 0.003  # placeholder $/1K tokens
 
-    async def compress(self, text: str, target_ratio: float = 0.7) -> dict:
+    async def compress(self, text: str, target_ratio: float = 0.7, min_compression_threshold: int = 500) -> dict:
         """
         Compress *text* aiming for *target_ratio* (0-1, lower = more aggressive).
 
@@ -121,9 +129,9 @@ class Compressor:
         """
         original_tokens = _count_tokens(text)
 
-        # Minimum Token Threshold check: skip compression if < 500 tokens
-        if original_tokens < 500:
-            logger.info("Prompt length (%d) < 500 tokens; skipping compression.", original_tokens)
+        # Minimum Token Threshold check
+        if original_tokens < min_compression_threshold:
+            logger.info("Prompt length (%d) < %d tokens; skipping compression.", original_tokens, min_compression_threshold)
             return {
                 "compressed_prompt": text,
                 "original_tokens": original_tokens,
@@ -155,7 +163,10 @@ class Compressor:
                 finally:
                     # Aggressively collect garbage to free tensors
                     import gc
+                    import torch
                     gc.collect()
+                    if hasattr(torch, "cuda") and torch.cuda.is_available():
+                        torch.cuda.empty_cache()
             else:
                 # Fallback mode
                 return _fallback_compress(text, target_ratio), True
